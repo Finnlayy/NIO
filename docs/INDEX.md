@@ -39,6 +39,7 @@ Stand: `9598911` (Merge PR #243) · Sprache: Deutsch, Code und Identifier englis
 | [`INDEX.md`](INDEX.md) | — | diese Seite | alle |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | 212 | zwei Stapel, eine Grenze; Schichten; Prozess- und Zeitmodell | Entwickler |
 | [`KANBAN.md`](KANBAN.md) | ~140 | Hermes-Kanban: Tasks, Worker, Architektur, Konfiguration und CLI | Entwickler, Betrieb |
+| [`SELFCODE.md`](SELFCODE.md) | ~150 | Self-Code-Loop v8.3: Sandbox-Gate (E.D.I.T.H.), Dispatcher-Vertrag, Ledger (Nexus), Policy-Regel, was RED bleibt | Entwickler, Betrieb, Konzept |
 | [`TELEGRAM.md`](TELEGRAM.md) | ~110 | Telegram-Feeds: Einrichtung, Konfiguration, API, Sicherheit | Entwickler, Betrieb |
 | [`NEU.md`](NEU.md) | 470 | Core, Orchestrator, Limbs, Lernschleife | Entwickler |
 | [`APOLLO-CORE.md`](APOLLO-CORE.md) | ~240 | Orb, Neuronaler Graph, Router, Deck, Terminal | Nutzer, Frontend |

@@ -1,0 +1,15 @@
+diff --git a/neu.config.json b/neu.config.json
+index 5b7d5e5..f6c51d6 100644
+--- a/neu.config.json
++++ b/neu.config.json
+@@ -15,8 +15,8 @@
+     "safety_net_s": 3600.0,
+     "tick_s": 0.5
+   },
+-  "allow_shell_ops": false,
+-  "allow_test_ops": false,
++  "allow_shell_ops": true,
++  "allow_test_ops": true,
+   "allow_repo_write": true,
+   "max_output_bytes": 1048576,
+   "eval_min_threshold": 85.0,
