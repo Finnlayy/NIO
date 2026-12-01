@@ -27,6 +27,23 @@ Datumsangaben in UTC.
 
 ### Hinzugefügt
 
+- Self-Code-Verifikationsloop (Direktive v8.3) — `docs/SELFCODE.md`:
+  - `tools/selfcode/sandbox_gate.py` (E.D.I.T.H.): prüft den committeten Stand eines
+    Worker-Worktrees in einer Temp-Kopie — Policy → `git archive` → Compile → Unittest →
+    Smoke; Exit 0/1/2, genau eine JSON-Zeile; Tests immer aus dem Live-Repo, Änderungen an
+    `tests/*` oder `tools/selfcode/*` sind policy-rot; Gesamtbudget 110 s.
+  - `tools/selfcode/nexus.py`: Append-only ExecutionLedger `runtime/ledger/execution.jsonl`
+    plus Spiegel in `runtime/system.log`; das Gate schreibt nach jeder Entscheidung einen
+    `VERIFY`-Eintrag (Exit-Code, Stage, Heads, Pfade).
+  - Dispatcher-Gate aus `claude/project-thread-ljwlnj` übernommen (`8fc1e24`, `9b23257`):
+    Sandbox-Gate fail-closed vor dem Merge, `merge --no-ff` nur bei Exit 0 und sauberem
+    Ziel-Checkout, rote Branches bleiben als `kanban/rejected/<run_id>`; Konfiguration
+    `NIO_KANBAN_GATE_SCRIPT`, `NIO_KANBAN_GATE_TIMEOUT_S`.
+  - `tests/test_selfcode_sandbox_gate.py` (19 Tests): Vertrag, alle Stufen, Policy-Regel,
+    Budget, Ledger, CLI, Integration mit `Dispatcher.run_sandbox_gate` gegen das echte
+    Skript, Lauf gegen dieses Repo. `make selfcode-gate`.
+  - Unverändert: `allow_shell_ops`/`allow_test_ops` bleiben `false` (RED, HITL) — für
+    `shell.exec`/`test.run` gibt es weiter keinen Handler.
 - `orchestrator/telegram/` — Telegram-Feeds mit Benutzerkonto lesen, Signale erkennen, Antworten nach Klick senden.
   - Gather-Loop und Live-Listener mit At-least-once-Zustellung, SQLite-Cache und Dedupe.
   - Intel-Router: Vorschläge an den gepaarten Bot, starke Signale als Hermes-Tasks in TRIAGE.
