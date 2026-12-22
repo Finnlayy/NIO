@@ -1,0 +1,30 @@
+{
+  "$comment": "Human-Approval-Ticket (Direktive v8.3, Abschnitt 3 RED): Ciel pausiert, E.D.I.T.H. haelt die geprueften Diffs im Staging. Erst nach approved_by=\"human\" (und auszufuehrendem `git apply`) werden Constitution-Guard-Dateien angefasst. Danach Pflicht: `make test-core && make selfcode-gate`.",
+  "ticket": "hitl-selfcode-v8.3-2026-12-01",
+  "directive": "v8.3",
+  "prepared_by": "E.D.I.T.H. (Arena-Agent, Branch arena/92990a28-nio)",
+  "approved_by": null,
+  "approved_at": null,
+  "base_commit": "38da9da191b207f03cfd101148790dcf6b0d19e7",
+  "patches": {
+    "constitution_guard": {
+      "file": "patches/2026-12-01-selfcode-constitution-guard.patch",
+      "affects": ["neu.config.json", "core/config.py"],
+      "effect": "human_only_globs um tools/selfcode/* und die Policy-/Gate-Tests erweitern (Limb-Policy = Gate-Policy)",
+      "recommendation": "approve",
+      "risk": "RED -- sperrt zusaetzliche Pfade fuer Limbs; kein Verhalten fuer Menschen geaendert"
+    },
+    "phase1_flags": {
+      "file": "patches/2026-12-01-selfcode-phase1-flags.patch",
+      "affects": ["neu.config.json"],
+      "effect": "allow_shell_ops / allow_test_ops -> true (Intent-Operationen shell.exec / test.run)",
+      "recommendation": "defer",
+      "risk": "RED -- wirkungslos ohne Handler (protocol/operations.json: implemented_by []); sinnvoll erst zusammen mit einem Limb, der test.run an das Sandbox-Gate delegiert"
+    }
+  },
+  "verification_after_apply": [
+    "make compile",
+    "make selfcode-gate",
+    "make test-core"
+  ]
+}

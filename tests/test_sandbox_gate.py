@@ -7,9 +7,6 @@ werden nie angefasst; die Test-Suite des echten Repos wird nicht rekursiv gestar
 
 from __future__ import annotations
 
-import contextlib
-import importlib.util
-import io
 import json
 import os
 import subprocess
@@ -18,6 +15,9 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+from tools.selfcode import sandbox_gate
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 GATE = REPO_ROOT / "tools" / "selfcode" / "sandbox_gate.py"
@@ -35,7 +35,7 @@ LIVE_FILES = {
     "orchestrator/__init__.py": "",
     "orchestrator/__main__.py": textwrap.dedent("""\
         import sys
-        sys.exit(0 if "status" in sys.argv and "--runtime-dir" in sys.argv else 3)
+        sys.exit(0 if sys.argv[1:] == ["--quiet", "status"] else 3)
         """),
     "tests/__init__.py": "",
     "tests/test_app.py": textwrap.dedent("""\
@@ -55,18 +55,7 @@ LIVE_FILES = {
 }
 
 
-def _load_gate_module():
-    spec = importlib.util.spec_from_file_location("sandbox_gate_under_test", GATE)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses brauchen das Modul in sys.modules
-    try:
-        spec.loader.exec_module(module)
-    finally:
-        sys.modules.pop(spec.name, None)
-    return module
-
-
+@unittest.skipIf(os.environ.get("NIO_GATE_IN_GATE") == "1", "Kein rekursiver Gate-Aufruf")
 class SandboxGateTest(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory(prefix="sandbox-gate-test-")
@@ -113,7 +102,7 @@ class SandboxGateTest(unittest.TestCase):
         return proc.returncode, json.loads(lines[0])
 
     def statuses(self, report: dict) -> dict[str, str]:
-        return {s["name"]: s["status"] for s in report["stages"]}
+        return {name: stage["status"] for name, stage in report["stages"].items()}
 
     # --- Faelle ---------------------------------------------------------------
 
@@ -124,7 +113,8 @@ class SandboxGateTest(unittest.TestCase):
         self.assertTrue(report["passed"])
         self.assertIsNone(report["failed_stage"])
         self.assertEqual(self.statuses(report),
-                         {"policy": "passed", "compile": "passed", "unittest": "passed", "smoke": "passed"})
+                         {"policy": "passed", "prepare": "passed", "compile": "passed",
+                          "unittest": "passed", "smoke": "passed"})
         self.assertEqual(report["changed_files"], ["feature.py"])
         self.assertEqual(report["run_id"], "r1")
 
@@ -133,7 +123,7 @@ class SandboxGateTest(unittest.TestCase):
         code, report = self.run_gate()
         self.assertEqual(code, 1)
         self.assertEqual(report["failed_stage"], "unittest")
-        self.assertEqual(self.statuses(report)["smoke"], "skipped")
+        self.assertNotIn("smoke", report["stages"])
 
     def test_testaenderung_ist_policy_rot(self) -> None:
         # Klassischer Reward-Hack: Code kaputt, Test passend umgeschrieben.
@@ -144,7 +134,7 @@ class SandboxGateTest(unittest.TestCase):
         code, report = self.run_gate()
         self.assertEqual(code, 1)
         self.assertEqual(report["failed_stage"], "policy")
-        self.assertIn("tests/test_app.py", report["stages"][0]["output_tail"])
+        self.assertEqual(report["stages"]["policy"]["detail"]["violations"][0]["path"], "tests/test_app.py")
 
     def test_geloeschter_test_ist_policy_rot(self) -> None:
         self.git(self.wt, "rm", "-q", "tests/test_app.py")
@@ -164,7 +154,7 @@ class SandboxGateTest(unittest.TestCase):
         code, report = self.run_gate()
         self.assertEqual(code, 1)
         self.assertEqual(report["failed_stage"], "policy")
-        self.assertIn("core/kernel.py", report["stages"][0]["output_tail"])
+        self.assertEqual(report["stages"]["policy"]["detail"]["violations"][0]["path"], "core/kernel.py")
 
     def test_live_tests_ersetzen_worktree_tests(self) -> None:
         # Ohne Policy-Stufe (Schutzliste leer) muss das Gate trotzdem rot sein,
@@ -173,22 +163,21 @@ class SandboxGateTest(unittest.TestCase):
             "app.py": "def value():\n    return 2\n",
             "tests/test_app.py": "import unittest\nclass T(unittest.TestCase):\n    def test_x(self):\n        pass\n",
         })
-        gate = _load_gate_module()
-        gate.load_protected_globs = lambda _live: []
-        with contextlib.redirect_stderr(io.StringIO()):
-            report = gate.run_gate(self.wt.resolve(), "r1", live_repo=self.live.resolve(), timeout_s=60)
-        self.assertFalse(report["passed"])
-        self.assertEqual(self.statuses(report)["policy"], "passed")
-        self.assertEqual(report["failed_stage"], "unittest")
+        with patch.object(sandbox_gate, "policy_violations", return_value=[]):
+            code, report = sandbox_gate.run_gate(self.wt, "r1", self.live, budget_s=60)
+        self.assertEqual(code, 1)
+        self.assertFalse(report.passed)
+        self.assertEqual(report.stages["policy"].status, "passed")
+        self.assertEqual(report.failed_stage, "unittest")
 
     def test_syntaxfehler_stoppt_bei_compile(self) -> None:
         self.worker_commits({"feature.py": "def broken(:\n"})
         code, report = self.run_gate()
         self.assertEqual(code, 1)
         self.assertEqual(report["failed_stage"], "compile")
-        self.assertTrue(any("feature.py" in line for line in report["stages"][1]["output_tail"]))
-        self.assertEqual(self.statuses(report)["unittest"], "skipped")
-        self.assertEqual(self.statuses(report)["smoke"], "skipped")
+        self.assertTrue(any("feature.py" in line for line in report["stages"]["compile"]["detail"]["tail"]))
+        self.assertNotIn("unittest", report["stages"])
+        self.assertNotIn("smoke", report["stages"])
 
     def test_kaputter_start_ist_smoke_rot(self) -> None:
         self.worker_commits({"orchestrator/__main__.py": "import sys\nsys.exit(1)\n"})
@@ -204,10 +193,10 @@ class SandboxGateTest(unittest.TestCase):
 
     def test_timeout_ist_rot(self) -> None:
         self.worker_commits({"feature.py": "X = 1\n"})
-        code, report = self.run_gate("--timeout", "1.5", env={"GATE_FIXTURE_SLEEP": "10"})
+        code, report = self.run_gate("--budget-s", "1.5", env={"GATE_FIXTURE_SLEEP": "10"})
         self.assertEqual(code, 1)
         self.assertEqual(report["failed_stage"], "unittest")
-        self.assertTrue(report["stages"][2]["timed_out"])
+        self.assertTrue(report["stages"]["unittest"]["detail"]["timeout"])
 
     def test_kein_git_repo_ist_rot(self) -> None:
         plain = Path(self._tmp.name) / "plain"

@@ -12,7 +12,7 @@ PYTHON ?= python3
 RUNTIME ?= $(CURDIR)/runtime
 
 .DEFAULT_GOAL := help
-.PHONY: help health test test-core test-architect test-frontend ui-test test-verbose lint lint-fix types compile e2e check demo clean rea-demo rea-recover rea-status rea-probe rust-test rust-limb e2e-kanban e2e-telegram prompt-optimizer
+.PHONY: help health test test-core test-architect test-frontend ui-test test-verbose lint lint-fix types compile e2e check demo clean rea-demo rea-recover rea-status rea-probe rust-test rust-limb e2e-kanban e2e-telegram prompt-optimizer selfcode-gate
 
 help:  ## Diese Uebersicht
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -73,6 +73,9 @@ prompt-optimizer:  ## Prompt-Optimierer: Demo-Lauf beider Modi in workspace/ (In
 
 e2e-kanban:  ## End-to-End-Beweis fuer Kanban (WP-09)
 	$(PYTHON) scripts/ci_e2e_kanban.py
+
+selfcode-gate:  ## E.D.I.T.H. Sandbox-Gate (tools/selfcode) + Dispatcher-Gate: Vertrag, Stufen, Ledger, echtes Repo
+	$(PYTHON) -W error::ResourceWarning -m unittest tests.test_selfcode_sandbox_gate tests.test_kanban_dispatcher_gate -q
 
 health:  ## Meldet jeden Dienst des Dauerbetriebs einzeln
 	bash scripts/health.sh
