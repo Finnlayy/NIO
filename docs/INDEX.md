@@ -53,6 +53,7 @@ Stand: `9598911` (Merge PR #243) · Sprache: Deutsch, Code und Identifier englis
 | [`helpers/INTEGRATION_PLAN.md`](helpers/INTEGRATION_PLAN.md) | ~330 | ADR und Plan: Sprache, Obsidian, OpenCode und weitere Helfer | Entwickler, Betrieb |
 | [`knowledge/tradingview-mcp/README.md`](knowledge/tradingview-mcp/README.md) | 35 Leafs | TradingView-MCP: Zugang, Regeln, ein Leaf pro Tool | Agenten |
 | [`API.md`](API.md) | ~220 | 4 Next-Routen mit vollständigen Fehlerverträgen | Frontend, Integration |
+| [`audits/2026-12-25-nio-wahrheitsbericht.md`](audits/2026-12-25-nio-wahrheitsbericht.md) | ~100 | Geprüfter Ist-Stand: was verdrahtet ist, was nur Baustein ist, was fehlt | alle, Agenten |
 | [`TESTING.md`](TESTING.md) | ~180 | 360 Python-Tests, 69 UI-Tests, Audit-Harness | Entwickler |
 | [`OPERATIONS.md`](OPERATIONS.md) | ~200 | Ports, Env, Prozesse, Troubleshooting | Betrieb |
 | [`OPENMANUS.md`](OPENMANUS.md) | ~60 | OpenManus-Limb: Sperre, Einrichtung, Abschottung | Entwickler, Betrieb |

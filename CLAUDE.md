@@ -2,6 +2,8 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+Zuerst lesen, gilt für alle Agenten: @AGENTS.md
+
 Docs, comments, commit messages and CLI output in this repo are written in **German**; match that when editing. Entry point for documentation: `docs/INDEX.md`.
 
 ## Several stacks in one repo
@@ -46,7 +48,7 @@ cd frontend && npx tsc --noEmit && node scripts/ui-test.mjs && npm run build
 
 `make ui-test` silently skips if `frontend/node_modules` is missing. Tests run with `-W error::ResourceWarning` — unclosed files/sockets/subprocesses fail the suite.
 
-CI: `.github/workflows/ci-evals.yml` covers only the TS middleware + `evals/`. The NEU gate lives in `ci/neu.yml` and is activated by `git mv` into `.github/workflows/` (the GitHub app can't create workflows — see `ci/README.md`).
+CI: `.github/workflows/ci-evals.yml` covers the TS middleware + `evals/`; `.github/workflows/neu.yml` is the NEU gate (source copy: `ci/neu.yml`).
 
 ## NEU core architecture
 
