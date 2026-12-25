@@ -153,6 +153,9 @@ export default function ApolloStagePage() {
           <Link href="/kanban" className="rounded-lg border border-white/10 px-2.5 py-1.5 font-mono text-[10px] uppercase text-slate-300 hover:text-cyan-200">
             Kanban
           </Link>
+          <Link href="/faults" className="rounded-lg border border-white/10 px-2.5 py-1.5 font-mono text-[10px] uppercase text-slate-300 hover:text-cyan-200">
+            Fehler
+          </Link>
           <Link
             href="/ops"
             className="flex items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-slate-300 transition-colors hover:border-white/25 hover:text-slate-200"

@@ -26,10 +26,10 @@ Durchgehend verdrahtet: Aufgabe → Worktree → Worker → Testgate → Merge.
 Noch offen (Stand `c3d4102`). Prüfe den Code, bevor du dich darauf verlässt, und streiche hier, was erledigt ist:
 
 1. Freitext wird nicht zerlegt, nur Checklisten (`- [ ]`, `1.`).
-2. Fehlt ein Skill, bleibt die Aufgabe ohne Meldung auf `ready`.
+2. Fehlt ein Skill, meldet die Fehlermatrix das (`SYS-07`). Die Aufgabe bleibt auf `ready`, NIO baut den Skill nicht selbst.
 3. Neue Limbs brauchen einen Menschen, weil Register und Tests geschützt sind.
 4. Aufträge aus Apollo haben kein `workspace_repo`, also weder Gate noch Merge.
-5. Lehren aus früheren Läufen erreichen den nächsten Lauf nicht.
+5. Lehren aus früheren Läufen erreichen den nächsten Lauf nicht. Ausnahme: der Fehlertext beim Probelauf (`docs/KANBAN.md`, Fehlermatrix).
 
 ## 3. Wenn eine Fähigkeit fehlt
 

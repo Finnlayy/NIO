@@ -433,6 +433,29 @@ def build_app(runtime: KanbanRuntime) -> FastAPI:
     async def list_experiences(uid: str, limit: int = 100, actor: str = Depends(operator)) -> list[dict[str, Any]]:
         return [e.to_dict() for e in await runtime.store.list_experiences(worker_uid=uid, limit=limit)]
 
+    # -- Fehlermatrix --
+    @router.get("/faults")
+    async def fault_matrix(actor: str = Depends(operator)) -> dict[str, Any]:
+        await runtime.faults.start()
+        matrix: dict[str, Any] = await runtime.faults.matrix()
+        return matrix
+
+    @router.post("/faults/{fault_id}/test")
+    async def fault_test(fault_id: str, actor: str = Depends(operator)) -> dict[str, Any]:
+        from orchestrator.kanban.faults import drill
+
+        try:
+            return await drill(fault_id)
+        except ValueError as e:
+            raise HTTPException(status_code=404, detail=str(e)) from e
+
+    @router.post("/faults/{fault_id}/reset")
+    async def fault_reset(fault_id: str, actor: str = Depends(operator)) -> dict[str, Any]:
+        try:
+            return {"ok": True, "closed": await runtime.faults.reset(fault_id, actor=actor)}
+        except ValueError as e:
+            raise HTTPException(status_code=404, detail=str(e)) from e
+
     # -- Audit --
     @router.get("/audit", response_model=list[AuditEntryOut])
     async def list_audit(after_seq: int = 0, limit: int = 100, actor: str = Depends(operator)) -> list[dict[str, Any]]:

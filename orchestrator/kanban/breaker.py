@@ -60,6 +60,7 @@ class CircuitBreaker:
                 actor="system",
                 action="task.circuit_open",
                 category="task",
+                subject=task_id,
                 payload={"reason": reason, "exit_code": exit_code, "attempts": attempts, "worker_uid": worker_uid},
             )
             await self.notifier.alert(
@@ -85,6 +86,7 @@ class CircuitBreaker:
                 actor="system",
                 action="task.retry",
                 category="task",
+                subject=task_id,
                 payload={"reason": reason, "exit_code": exit_code, "attempts": attempts, "worker_uid": worker_uid},
             )
             await self.bus_service.publish(KanbanEvent("task.reset", task_id))

@@ -6,7 +6,9 @@ const ALLOWED_ROUTES = [
   { method: "GET", pattern: /^\/api\/v1\/kanban\/boards$/ },
   { method: "POST", pattern: /^\/api\/v1\/kanban\/boards$/ },
   { method: "GET", pattern: /^\/api\/v1\/workers$/ },
-  { method: "POST", pattern: /^\/api\/v1\/kanban\/stop$/ }
+  { method: "POST", pattern: /^\/api\/v1\/kanban\/stop$/ },
+  { method: "GET", pattern: /^\/api\/v1\/faults$/ },
+  { method: "POST", pattern: /^\/api\/v1\/faults\/[A-Z]+-\d+\/(test|reset)$/ }
 ];
 
 export function isGenericValid(method: string, path: string): boolean {

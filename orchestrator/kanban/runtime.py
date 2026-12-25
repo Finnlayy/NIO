@@ -20,6 +20,7 @@ from orchestrator.kanban.bus import HeartbeatStore, KanbanBus, LockManager, Toke
 from orchestrator.kanban.config import KanbanConfig
 from orchestrator.kanban.decomposer import ChecklistDecomposer
 from orchestrator.kanban.dispatcher import Dispatcher
+from orchestrator.kanban.faults import FaultMonitor
 from orchestrator.kanban.models import KanbanEvent, new_id
 from orchestrator.kanban.notify import Notifier, build_notifier
 from orchestrator.kanban.reaper import Reaper
@@ -79,6 +80,7 @@ class KanbanRuntime:
     #: Control-Plane-Singletons (Phase 4), in ``build_runtime`` verdrahtet.
     dag: Any = None
     policy: Any = None
+    faults: Any = None
     agents: SandboxAgentRegistry = field(default_factory=SandboxAgentRegistry)
 
     async def close(self) -> None:
@@ -99,6 +101,8 @@ class KanbanRuntime:
             asyncio.create_task(self.dispatcher.run(stop)),
             asyncio.create_task(self.reaper.run(stop)),
         ]
+        if self.faults is not None:
+            tasks.append(asyncio.create_task(self.faults.run(stop)))
         if self.telegram is not None:
             tasks.append(asyncio.create_task(self.telegram.serve(stop)))
         await asyncio.gather(*tasks)
@@ -221,6 +225,7 @@ async def build_runtime(config: KanbanConfig, *, neu_events: Any = None) -> Kanb
     dag_store: Any = RedisDAGStore(client) if client is not None else InMemoryDAGStore()
     runtime.dag = DAGStateManager(dag_store)
     runtime.policy = build_pre_execution_policy(runtime)
+    runtime.faults = FaultMonitor(store=store, service=service, ledger=ledger, notifier=notifier, config=config)
     return runtime
 
 

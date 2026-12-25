@@ -18,7 +18,7 @@ from .breaker import CircuitBreaker
 from .bus import HeartbeatStore, LockManager, TokenStore
 from .config import KanbanConfig
 from .decomposer import Decomposer
-from .models import KanbanEvent, KanbanTask, TaskStatus, Worker, WorkerStatus, new_id
+from .models import REPAIR_SKILL, KanbanEvent, KanbanTask, TaskStatus, Worker, WorkerStatus, new_id
 from .sandbox import SandboxRunner, SandboxSpec
 from .soul import parse_soul
 from .store import KanbanStore
@@ -162,6 +162,9 @@ class Dispatcher:
                         soul_runtime = parse_soul(w.soul_md).frontmatter.get("runtime", "").lower()
                         if soul_runtime in {"llm", "noop"}:
                             continue
+                    # Der Reparatur-Worker bleibt frei fuer Reparaturen (faults.py)
+                    if REPAIR_SKILL in w.skills and REPAIR_SKILL not in task.required_skills:
+                        continue
                     if set(task.required_skills) <= set(w.skills):
                         candidates.append(w)
 
