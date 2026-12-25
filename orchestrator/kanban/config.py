@@ -69,7 +69,10 @@ class KanbanConfig:
     heartbeat_s: float = 5.0
     heartbeat_ttl_s: float = 20.0
     reaper_grace_s: float = 30.0
-    task_deadline_s: float = 900.0
+    # Wie Protokoll 1.2: ohne Vorgabe wird die Zeit eines Tasks gemessen, nicht begrenzt.
+    # ``safety_net_s`` ist reiner Zombie-Schutz (None = auch der ist aus).
+    task_deadline_s: float | None = None
+    safety_net_s: float | None = 3600.0
     stop_grace_s: float = 10.0
     max_concurrent: int = 1
     # Circuit-Breaker
@@ -77,7 +80,7 @@ class KanbanConfig:
     breaker_cooldown_s: float = 600.0
     # Sandbox-Gate (fail-closed): ohne gruenes Gate kein Merge des Worker-Branches
     gate_script: Path = _REPO_ROOT / "tools" / "selfcode" / "sandbox_gate.py"
-    gate_timeout_s: float = 120.0
+    gate_timeout_s: float = 900.0
     # Dateisystem
     workspace_dir: Path = _REPO_ROOT / "workspace" / "kanban"
     vault_dir: Path = _REPO_ROOT / "workspace" / "obsidian"
@@ -90,6 +93,11 @@ class KanbanConfig:
     # Telegram
     telegram_token: str = ""
     telegram_chat_id: str = ""
+
+    @property
+    def run_limit_s(self) -> float | None:
+        """Wann ein Lauf hart endet: ausdrueckliche Frist, sonst Safety-Netz, sonst nie."""
+        return self.task_deadline_s if self.task_deadline_s is not None else self.safety_net_s
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None, *, repo_root: Path | None = None) -> KanbanConfig:
@@ -120,13 +128,14 @@ class KanbanConfig:
             heartbeat_s=_float(e, "NIO_KANBAN_HEARTBEAT_S", 5.0),
             heartbeat_ttl_s=_float(e, "NIO_KANBAN_HEARTBEAT_TTL_S", 20.0),
             reaper_grace_s=_float(e, "NIO_KANBAN_REAPER_GRACE_S", 30.0),
-            task_deadline_s=_float(e, "NIO_KANBAN_TASK_DEADLINE_S", 900.0),
+            task_deadline_s=_float(e, "NIO_KANBAN_TASK_DEADLINE_S", 0.0) or None,
+            safety_net_s=_float(e, "NIO_KANBAN_SAFETY_NET_S", 3600.0) or None,
             stop_grace_s=_float(e, "NIO_KANBAN_STOP_GRACE_S", 10.0),
             max_concurrent=max(1, _int(e, "NIO_KANBAN_MAX_CONCURRENT", 1)),
             breaker_threshold=max(1, _int(e, "NIO_KANBAN_BREAKER_THRESHOLD", 3)),
             breaker_cooldown_s=_float(e, "NIO_KANBAN_BREAKER_COOLDOWN_S", 600.0),
             gate_script=_path(e, "NIO_KANBAN_GATE_SCRIPT", root, "tools/selfcode/sandbox_gate.py"),
-            gate_timeout_s=_float(e, "NIO_KANBAN_GATE_TIMEOUT_S", 120.0),
+            gate_timeout_s=_float(e, "NIO_KANBAN_GATE_TIMEOUT_S", 900.0),
             workspace_dir=_path(e, "NIO_KANBAN_WORKSPACE", root, "workspace/kanban"),
             vault_dir=_path(e, "NIO_OBSIDIAN_VAULT", root, "workspace/obsidian"),
             secret_allowlist=_csv(e, "NIO_KANBAN_SECRET_ALLOWLIST"),

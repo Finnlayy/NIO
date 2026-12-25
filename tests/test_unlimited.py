@@ -20,14 +20,16 @@ from __future__ import annotations
 
 import json
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
+from core.config import NeuConfig, TimerDefaults
 from core.job import FAILURE_ESCALATION, JOB_ESCALATED, JOB_KIND_SCHEDULED, JOB_RESOLVED
 from core.protocol import ErrorCode
 from orchestrator.events import CollectingSink, build_event_bus
 from orchestrator.runner import Orchestrator, SpawnHandle
 
-from . import REPO_ROOT  # noqa: F401
+from . import REPO_ROOT
 from .test_orchestrator import OrchestratorTestCase
 
 
@@ -49,6 +51,26 @@ class UnlimitedTestCase(OrchestratorTestCase):
 
 
 class TestUnlimitedGrundlagen(UnlimitedTestCase):
+    def test_ohne_vorgabe_gibt_es_kein_zeitlimit(self):
+        """Weder Auslieferungs-Konfiguration noch Code-Default duerfen heimlich begrenzen."""
+        self.assertTrue(NeuConfig.load(repo_root=REPO_ROOT).timer.unlimited)
+        self.assertTrue(TimerDefaults.from_dict(None).unlimited)
+        self.assertIsNone(TimerDefaults.from_dict({"safety_net_s": 0}).safety_net_s, "0 = wirklich unbegrenzt")
+        orch = Orchestrator(replace(self.config, timer=TimerDefaults()), quiet=True)
+        outcome = orch.run_job(goal="Ohne Vorgabe", operation="sys.echo", params={"message": "hi"})
+        self.assertEqual(outcome.status, JOB_RESOLVED)
+        self.assertEqual(outcome.attempts[0].intent.timer.mode, "unlimited")
+
+    def test_kontroll_job_behaelt_kurzes_budget(self):
+        """Der Auftrag ist unbegrenzt, die Stichprobe darf trotzdem nicht haengen bleiben."""
+        orch = Orchestrator(replace(self.config, timer=TimerDefaults()), quiet=True)
+        orch.run_job(
+            goal="Beobachtet", operation="sys.simulate", params={"mode": "timeout", "seconds": 1.0}, tick_s=0.1,
+            schedule=[{"id": "k", "action": "check", "at_s": [0.2], "payload": {"operation": "sys.echo", "params": {"message": "?"}}}],
+        )
+        checks = orch.jobs.list(limit=5, kind=JOB_KIND_SCHEDULED)
+        self.assertEqual([(c.timer_mode, c.deadline_s, c.status) for c in checks], [("deadline", 60.0, JOB_RESOLVED)])
+
     def test_zeit_wird_getrackt_statt_begrenzt(self):
         outcome = self.run_job(
             goal="Zeit aufzeichnen, nicht begrenzen",

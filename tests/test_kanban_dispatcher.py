@@ -24,6 +24,7 @@ class FakeLocks:
             return False
         self.locks[key] = owner
         return True
+    async def refresh(self, key, owner, ttl): return self.locks.get(key) == owner
     async def release(self, key, owner):
         if self.locks.get(key) == owner:
             del self.locks[key]

@@ -4,8 +4,9 @@ import json
 from pathlib import Path
 from typing import Any
 
+from core.job import FAILURE_NO_MEASURE, JOB_FAILED, JOB_RESOLVED
 from core.policy import Policy
-from core.protocol import Intent, Operations, utc_now_iso
+from core.protocol import Intent, Operations, new_id, utc_now_iso
 from orchestrator.runner import Orchestrator
 
 
@@ -68,8 +69,8 @@ def run_limb_request(
         "intent_id": f"int_{task_id[-12:].zfill(6)}",
         "source": {"role": "core", "node_id": "kanban"},
         "target": {"limb": spec.implemented_by[0]},
-        "job": {"job_id": "job_" + task_id[-12:].zfill(6)},
-        "timer": {"mode": "deadline", "deadline_s": 100, "soft_deadline_s": 90},
+        "job": {"job_id": new_id("job"), "goal": f"Kanban-Task {task_id}"},  # neu je Versuch: eigene Job-Uhr
+        "timer": {"mode": "unlimited", "safety_net_s": policy.config.timer.safety_net_s},
         "task": {
             "operation": op,
             "params": params
@@ -85,6 +86,16 @@ def run_limb_request(
     attempt = orchestrator.dispatch(intent)
 
     status = attempt.result.status
+    # ``dispatch`` ist nur ein Durchgang. Ohne Abschluss bliebe der Job aktiv und
+    # sperrte im Dev-Profil (max_concurrent_jobs=1) jeden weiteren Auftrag.
+    record = orchestrator.jobs.get(intent.job_id)
+    if record is not None and record.is_active:
+        ok = status == "success"
+        orchestrator.jobs.finish(
+            record.job_id, JOB_RESOLVED if ok else JOB_FAILED,
+            failure_kind="" if ok else FAILURE_NO_MEASURE,
+            outcome={"status": status, "error": attempt.result.error, "kanban_task": task_id},
+        )
     payload = attempt.result.to_dict()
     payload["untrusted"] = True
 
