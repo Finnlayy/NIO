@@ -190,7 +190,11 @@ class TestDispatcher(unittest.IsolatedAsyncioTestCase):
         subprocess.run(["git", "init", "-q"], cwd=repo_path, check=True)
         (repo_path / "README.md").write_text("ok")
         subprocess.run(["git", "add", "README.md"], cwd=repo_path, check=True)
-        subprocess.run(["git", "commit", "-m", "init"], cwd=repo_path, check=True)
+        subprocess.run(
+            ["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+             "-c", "commit.gpgsign=false", "commit", "-m", "init"],
+            cwd=repo_path, check=True,
+        )
 
         task = KanbanTask(id="1", board_id="b1", title="T", status=TaskStatus.READY, workspace_repo=str(repo_path))
         await self.store.create_task(task)
@@ -209,12 +213,13 @@ class TestDispatcher(unittest.IsolatedAsyncioTestCase):
         # Pruefe ob W_OC zugewiesen wurde
         t2 = await self.store.get_task(task.id)
         self.assertEqual(t2.assigned_worker_uid, "w_oc")
+        await asyncio.gather(*self.dispatcher._active.values())
 
     async def test_routing_guard_no_candidates_remains_ready(self):
         # Setup: Ein Repo-Task
         repo_path = Path(self.tmp.name) / "repo2"
         repo_path.mkdir()
-        
+
         task = KanbanTask(id="2", board_id="b1", title="T2", status=TaskStatus.READY, workspace_repo=str(repo_path))
         await self.store.create_task(task)
 
