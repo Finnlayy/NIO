@@ -26,6 +26,7 @@ from orchestrator.kanban.models import KanbanTask, Worker
 from orchestrator.kanban.sandbox import DockerSandbox, SandboxSpec
 from orchestrator.kanban.worker_entry import (
     _opencode_env,
+    _opencode_timeout_s,
     _parse_opencode_events,
     _run_opencode,
 )
@@ -124,6 +125,14 @@ class TestRunOpencode(unittest.TestCase):
         self.assertEqual((status, reason), ("failed", "opencode_timeout"))
         self.assertTrue(payload["timed_out"])
         self.assertFalse(payload["committed"])
+
+    def test_ohne_vorgabe_kein_zeitlimit(self) -> None:
+        for raw in (None, "0", "quatsch"):
+            with self.subTest(raw=raw), mock.patch.dict(os.environ, {}):
+                os.environ.pop("NIO_KANBAN_OPENCODE_TIMEOUT_S", None)
+                if raw is not None:
+                    os.environ["NIO_KANBAN_OPENCODE_TIMEOUT_S"] = raw
+                self.assertIsNone(_opencode_timeout_s())
 
     def test_exitcode_und_stderr_werden_gemeldet(self) -> None:
         status, reason, payload = self._run("exit3")

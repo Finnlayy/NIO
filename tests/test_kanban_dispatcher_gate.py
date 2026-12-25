@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 from orchestrator.kanban.audit import AuditLedger
@@ -53,6 +54,15 @@ GATE_POLICY = gate_report(1, passed=False, failed_stage="policy", error=None)
 GATE_PREP_ERROR = gate_report(1, passed=False, failed_stage=None, error="git archive failed")
 GATE_USAGE = gate_report(2, passed=False, failed_stage=None, error="Live-Repo nicht gefunden")
 GATE_SLOW = "import time; time.sleep(30)\n"
+
+
+class TimeoutSandbox(CommittingSandbox):
+    """Lauf, den das Safety-Netz beendet: ein Commit, dazu Uncommittetes."""
+
+    async def run(self, spec, *, on_heartbeat):
+        result = await super().run(spec, on_heartbeat=on_heartbeat)
+        (spec.run_dir / "work" / "halb.txt").write_text("halb fertig\n")
+        return replace(result, exit_code=143, timed_out=True)
 
 
 class TestDispatcherGate(unittest.IsolatedAsyncioTestCase):
@@ -185,7 +195,30 @@ class TestDispatcherGate(unittest.IsolatedAsyncioTestCase):
         argv = seen.read_text().split()
         self.assertEqual(argv[0], "--worktree")
         self.assertTrue(argv[1].endswith("runs/1-a0/work"))
-        self.assertEqual(argv[2:], ["--run-id", "1-a0", "--live-repo", str(self.repo)])
+        self.assertEqual(argv[2:], ["--run-id", "1-a0", "--live-repo", str(self.repo), "--timeout", "1"])
+
+    async def test_safety_net_parks_and_keeps_unfinished_work(self):
+        self.dispatcher.sandbox = TimeoutSandbox()
+        task = await self._run_task()
+        await self.assert_parked(task, "Safety-Netz")
+        self.assertIn("kanban/rejected/1-a0", task.block_reason)
+        self.assert_not_merged()
+        files = git(self.repo, "ls-tree", "--name-only", "kanban/rejected/1-a0").split()
+        self.assertEqual(files, ["README", "feature.txt", "halb.txt"])
+        self.assertEqual(self.locks.locks, {})
+
+        # Wieder freigegeben: derselbe Run-Name darf die gesicherte Arbeit nicht verdraengen.
+        await self.store.cas_task("1", TaskStatus.BLOCKED, {"status": TaskStatus.READY})
+        await self.dispatcher.tick(wait=True)
+        self.assertEqual((await self.store.get_task("1")).status, TaskStatus.BLOCKED)
+        self.assertEqual(len(git(self.repo, "branch", "--list", "kanban/rejected/*").splitlines()), 2)
+
+    async def test_explicit_deadline_still_retries_but_keeps_work(self):
+        self.dispatcher.config = replace(self.config, task_deadline_s=5.0)
+        self.dispatcher.sandbox = TimeoutSandbox()
+        task = await self._run_task()
+        self.assertEqual((task.status, task.attempts), (TaskStatus.READY, 1))
+        self.assertIn("halb.txt", git(self.repo, "ls-tree", "--name-only", "kanban/rejected/1-a0"))
 
     async def test_policy_red_is_parked_not_retried(self):
         self.gate.write_text(GATE_POLICY)
