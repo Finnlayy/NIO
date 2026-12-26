@@ -53,6 +53,12 @@ class TestCatalog(unittest.TestCase):
         self.assertEqual(classify("Command failed with 1", "sh: No space left on device").id, "SYS-01")
         self.assertEqual(classify("ganz neu", "sh: No space left on device").id, "SYS-99")
 
+    def test_missing_program_is_not_a_missing_file(self):
+        for stderr in ("x.sh: 3: tcpdump: not found", "x.sh: line 3: tcpdump: command not found"):
+            self.assertEqual(classify("Command failed with 127", stderr).id, "SHELL-05")
+        for stderr in ("x.sh: 3: ./lauf.sh: not found", "sh: 1: tools/export: not found", ""):
+            self.assertEqual(classify("Command failed with 127", stderr).id, "SHELL-01")
+
     def test_gate_output_does_not_hide_the_gate(self):
         reason = 'sandbox gate failed (exit 1): {"failed_stage": "unittest", "tail": "database is locked"}'
         self.assertEqual(classify(reason).id, "EXEC-03")
@@ -107,7 +113,10 @@ class TestFaultMonitor(unittest.IsolatedAsyncioTestCase):
         await self.rt.store.cas_task(task_id, TaskStatus.READY, {"status": TaskStatus.IN_PROGRESS})
         await self.rt.service.complete(task_id, {}, actor="test")
 
-    async def merge_repair(self, repair_id):
+    async def merge_repair(self, repair_id, new_file=""):
+        if new_file:
+            (self.repo / new_file).write_text("1\n", encoding="utf-8")
+            git(self.repo, "add", new_file)
         git(self.repo, "commit", "-q", "--allow-empty", "-m", f"Auto-merge Kanban Run {repair_id}-a0")
         await self.finish(repair_id)
 
@@ -139,6 +148,7 @@ class TestFaultMonitor(unittest.IsolatedAsyncioTestCase):
         await self.finish(task_id)
         await self.monitor.tick()
         self.assertEqual(self.incident().status, "closed")
+        self.assertIn("git show", self.notifier.texts[0])
         await self.monitor.start()
         row = next(f for f in (await self.monitor.matrix())["faults"] if f["id"] == "SHELL-01")
         self.assertEqual((row["breaker"], row["seen"], row["repaired"]), ("closed", 3, 1))
@@ -156,6 +166,30 @@ class TestFaultMonitor(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.status(task_id), TaskStatus.BLOCKED)
         self.assertEqual(len(await self.rt.store.list_tasks()), 2)  # keine zweite Reparatur
         self.assertEqual(len(self.notifier.texts), 1)
+
+    async def test_other_error_after_a_merged_repair_goes_to_the_human(self):
+        await self.add_repairer()
+        task_id = await self.new_task()
+        await self.fail(task_id, "Command failed with 127", times=3)
+        await self.monitor.tick()
+        await self.merge_repair(self.incident().repair_task_id)
+        await self.monitor.tick()
+        await self.fail(task_id, "Command failed with 126", "./tcpdump: Permission denied")
+        await self.monitor.tick()
+        self.assertEqual((self.incident().fault_id, self.incident().status), ("SHELL-01", "escalated"))
+        self.assertEqual(len(await self.rt.store.list_tasks()), 2)
+        self.assertIn("git revert -m 1", self.notifier.texts[0])
+
+    async def test_repair_that_adds_files_is_not_probed(self):
+        await self.add_repairer()
+        task_id = await self.new_task()
+        await self.fail(task_id, "Command failed with 1", "No such file or directory: '/etc/anlage/messwerte.csv'", times=3)
+        await self.monitor.tick()
+        await self.merge_repair(self.incident().repair_task_id, "messwerte.csv")
+        await self.monitor.tick()
+        self.assertEqual((self.incident().status, await self.status(task_id)), ("escalated", TaskStatus.BLOCKED))
+        self.assertIn("messwerte.csv", self.notifier.texts[0])
+        self.assertIn("git revert -m 1", self.notifier.texts[0])
 
     async def test_repair_without_merge_is_not_a_repair(self):
         await self.add_repairer()

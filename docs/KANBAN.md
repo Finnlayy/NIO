@@ -137,7 +137,11 @@ Ausführung). Blockiert ein Fehler einen Task, öffnet sein Breaker und die Leit
   nächste Stufe, nicht dieselbe noch einmal.
 - **Keine Schleifen:** Reparatur-Tasks lösen keine Reparaturen aus, je Task gibt es höchstens vier automatische Schritte.
 - **Meta-Breaker:** Sind zwei verschiedene Fehler offen, startet NIO keine Reparatur und keinen Probelauf mehr. Andere Tasks laufen weiter.
-- **Nie automatisch:** Zugangsdaten, voller Datenträger, fehlende Laufzeit, gestörtes Gate, geschützte Pfade, Zeitgrenzen, Unbekanntes.
+- **Meldung:** Jede übernommene Reparatur meldet NIO mit Merge-Commit, denn „läuft wieder“ heißt nicht „fachlich richtig“. Scheitert die
+  Aufgabe nach einer Reparatur an einem anderen Fehler, geht der Fall an Finn, statt eine zweite Reparatur daraufzusetzen.
+- **Neue Dateien:** Legt eine Reparatur Dateien an, gibt es keinen Probelauf, sondern einen Alarm. Im Test erfand ein Modell so Messdaten und ein
+  Programm. Der Merge ist dann schon im Ziel-Repo, die Meldung nennt den Befehl zum Zurücknehmen. Erfundene Werte im Code erkennt das nicht.
+- **Nie automatisch:** fehlende Programme, Zugangsdaten, voller Datenträger, fehlende Laufzeit, gestörtes Gate, geschützte Pfade, Zeitgrenzen, Unbekanntes.
 - **Fehler im Dispatcher selbst** werden im NIO-Repo repariert; der Fix wirkt erst nach einem Neustart, danach folgt der Probelauf.
 - **Erststart:** Gezählt wird ab dem ersten Start, alte blockierte Tasks bleiben unberührt.
 - `probability` und `damage` im Katalog sind Schätzungen, `seen` und `repaired` sind gezählt.

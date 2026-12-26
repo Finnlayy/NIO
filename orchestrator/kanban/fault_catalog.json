@@ -377,6 +377,28 @@
     }
   },
   {
+    "id": "SHELL-05",
+    "category": "shell",
+    "title": "Programm nicht installiert",
+    "probability": "mittel",
+    "damage": "mittel",
+    "early_detection": "Shell findet einen Befehl ohne Pfad nicht",
+    "signatures": [
+      "^[^\\n:]+: (line )?\\d+: [\\w+-]+: (command )?not found$"
+    ],
+    "ladder": [],
+    "automated_action": "Keine Reparatur, Alarm an Finn",
+    "mitigation": "Programm ins Worker-Image aufnehmen oder die Aufgabe anders lösen. NIO baut keine Attrappe.",
+    "scope": "task",
+    "restart": false,
+    "meta_trigger": false,
+    "example": {
+      "reason": "Command failed with 127",
+      "exit_code": 1,
+      "stderr": "mitschnitt.sh: 3: tcpdump: not found"
+    }
+  },
+  {
     "id": "SHELL-01",
     "category": "shell",
     "title": "Befehl oder Datei nicht gefunden",

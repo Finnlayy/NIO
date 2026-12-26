@@ -105,22 +105,18 @@ def load_catalog() -> dict[str, Fault]:
 
 
 def classify(reason: str, evidence: str = "") -> Fault:
-    """Erster passender Katalogeintrag. Der Grund zaehlt vor der Ausgabe, spezifisch vor allgemein.
+    """Erster passender Katalogeintrag, spezifisch vor allgemein.
 
     ``Command failed with N`` sagt nur, dass etwas schiefging -- dort entscheidet zuerst stderr.
+    Bei allen anderen Gruenden wird die Ausgabe nicht nach Zufallstreffern abgesucht.
     """
     catalog = load_catalog()
-    generic = catalog["SHELL-04"]
-    fallback = None
-    for text in (reason, evidence):
+    shell = any(re.search(p, reason) for p in catalog["SHELL-04"].signatures)
+    for text in (evidence, reason) if shell else (reason,):
         for fault in catalog.values():
             if any(re.search(p, text, re.IGNORECASE | re.MULTILINE) for p in fault.signatures):
-                if fault is not generic:
-                    return fault
-                fallback = generic
-        if fallback is None:
-            break  # Kein Shell-Fehler: Ausgabe nicht nach Zufallstreffern absuchen.
-    return fallback or catalog[UNKNOWN]
+                return fault
+    return catalog[UNKNOWN]
 
 
 def _clean(text: str) -> str:
@@ -248,6 +244,11 @@ class FaultMonitor:
                 previous.reason, previous.evidence, previous.fingerprint = reason, evidence, print_
                 await self._save(previous, "open", "Fehler nach dem letzten Schritt wieder aufgetreten")
                 return
+            if previous.status == "probing" and previous.steps[-1:] == ["repair"]:
+                # Reparatur gemergt, Aufgabe scheitert trotzdem: nichts daraufstapeln, ein Mensch sieht den Merge an.
+                previous.reason, previous.evidence = reason, evidence
+                await self._escalate(previous, f"Reparatur ist gemergt, die Aufgabe scheitert jetzt aber an {fault.id}. {await self._merge_hint(previous)}")
+                return
             previous.task_ids.remove(str(task_id))
             if not previous.task_ids:
                 await self._save(previous, "closed", f"abgelöst durch {fault.id}, Behebung nicht bewiesen")
@@ -311,6 +312,9 @@ class FaultMonitor:
                 await self._release(task, incident)
             proven = incident.status == "probing"
             await self._save(incident, "closed", "behoben: Aufgabe lief danach durch" if proven else "Aufgabe lief ohne NIO-Reparatur durch")
+            if proven and incident.steps[-1:] == ["repair"]:
+                # Durchgelaufen heisst nicht fachlich richtig: der Mensch erfaehrt von jeder uebernommenen Reparatur.
+                await self._alert(incident, f"Repariert, die Aufgabe läuft wieder. {await self._merge_hint(incident)}")
             return
         if incident.status != "repairing":
             return
@@ -319,8 +323,11 @@ class FaultMonitor:
             reason = _clean(repair.block_reason) if repair else "Reparatur-Task fehlt"
             await self._escalate(incident, f"Reparatur gescheitert: {reason[:300]}")
         elif repair.status == TaskStatus.COMPLETED and not self.halted:
-            if not await asyncio.to_thread(_merged, repair):
+            if not await asyncio.to_thread(_merge_commit, repair):
                 await self._escalate(incident, "Reparatur-Worker meldet fertig, hat aber nichts eingebracht")
+            elif added := await asyncio.to_thread(_added_files, repair):
+                # Kein Probelauf auf womoeglich erfundenen Dateien: ein Modell ersetzte so schon Messdaten und Programme.
+                await self._escalate(incident, f"Reparatur legt neue Dateien an ({', '.join(added)[:200]}). {await self._merge_hint(incident)}")
             elif load_catalog()[incident.fault_id].restart:
                 await self._save(incident, "restart", "Fix ist gemergt, wirkt erst nach einem Neustart")
                 await self._alert(incident, "Fix ist gemergt. Bitte NIO-Kanban neu starten.")
@@ -406,6 +413,11 @@ class FaultMonitor:
         await self._save(incident, "escalated", why)
         await self._alert(incident, why)
 
+    async def _merge_hint(self, incident: Incident) -> str:
+        repair = await self.store.get_task(incident.repair_task_id or "")
+        commit = await asyncio.to_thread(_merge_commit, repair) if repair else ""
+        return f"Bitte prüfen: git show -m {commit[:12]} (zurücknehmen: git revert -m 1 {commit[:12]})" if commit else ""
+
     async def _alert(self, incident: Incident, why: str) -> None:
         fault = load_catalog()[incident.fault_id]
         await self.notifier.alert(
@@ -476,8 +488,8 @@ def _can_do(worker: Any, task: KanbanTask) -> bool:
     return not task.workspace_repo or parse_soul(worker.soul_md).frontmatter.get("runtime", "").lower() not in {"llm", "noop"}
 
 
-def _merged(repair: KanbanTask) -> bool:
-    """Belegt am Ziel-Repo, dass die Reparatur einen Merge-Commit hinterlassen hat."""
+def _merge_commit(repair: KanbanTask) -> str:
+    """Merge-Commit der Reparatur im Ziel-Repo, leer wenn es keinen gibt."""
     try:
         proc = subprocess.run(
             ["git", "-C", str(repair.workspace_repo), "log", "-1", "--format=%H", "--fixed-strings",
@@ -485,8 +497,21 @@ def _merged(repair: KanbanTask) -> bool:
             capture_output=True, text=True, timeout=30,
         )
     except (OSError, subprocess.TimeoutExpired):
-        return False
-    return proc.returncode == 0 and bool(proc.stdout.strip())
+        return ""
+    return proc.stdout.strip() if proc.returncode == 0 else ""
+
+
+def _added_files(repair: KanbanTask) -> list[str]:
+    """Dateien, die der Merge neu anlegt. Nicht pruefbar zaehlt als Fund (fail-closed)."""
+    commit = _merge_commit(repair)
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(repair.workspace_repo), "diff", "--name-only", "--no-renames", "--diff-filter=A", f"{commit}^1", commit],
+            capture_output=True, text=True, timeout=30, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ["nicht prüfbar"]
+    return proc.stdout.splitlines() if commit and proc.returncode == 0 else ["nicht prüfbar"]
 
 
 def _quote(reason: str, evidence: str) -> str:
@@ -505,7 +530,8 @@ def _repair_brief(incident: Incident, fault: Fault, origin: KanbanTask | None) -
         "- Den Fehler zuerst nachstellen, dann die Ursache ändern, nicht das Symptom unterdrücken.\n"
         "- Die betroffene Aufgabe nicht selbst erledigen; sie läuft danach zur Probe erneut.\n"
         "- Einen Regressionstest als Vorschlag in der Commit-Nachricht beschreiben (tests/ übernimmt ein Mensch).\n"
-        "- Liegt die Ursache nicht in diesem Repo, nichts ändern und das so melden.\n"
+        "- Liegt die Ursache nicht in diesem Repo (Programm, Dienst, Datei oder Zugang fehlt), nichts ändern und das so melden.\n"
+        "- Fehlendes nie durch Attrappen, Platzhalter oder erfundene Daten ersetzen.\n"
     )
 
 
