@@ -1,364 +1,623 @@
 #!/usr/bin/env python3
-"""Sandbox-Gate fuer Self-Coding-Laeufe (Audit 2026-11-08, Befund SC-05).
+"""E.D.I.T.H. -- Sandbox-Gate (Ring-1, primaerer Verifikations-Kernel, Direktive v8.3 Abschnitt 2.2).
 
-Prueft den Branch eines Git-Worktrees, bevor er ins Live-Repo uebernommen werden darf.
+Prueft den **committeten** Stand eines Worker-Worktrees, bevor der Dispatcher ihn mergt::
 
-Grundsatz: Die Abnahme liegt im **Live-Repo**, nicht im Worktree. Der Worktree liefert
-nur den Code; die Kern-Tests kommen aus dem Live-Repo (``HEAD``). Ein Worker kann rote
-Tests also weder loeschen noch umschreiben, um das Gate gruen zu bekommen.
+    python3 tools/selfcode/sandbox_gate.py --worktree <dir> --run-id <id> --live-repo <dir>
 
-Ablauf:
+Vertrag mit dem Dispatcher (``orchestrator/kanban/dispatcher.py::run_sandbox_gate``):
 
-0. Staging: ``git archive HEAD`` des Worktrees in ein Temp-Verzeichnis -- geprueft wird
-   genau der committete Stand, der spaeter gemerged wird (nichts Uncommittetes).
-   ``tests/`` im Staging wird durch ``tests/`` aus dem Live-Repo (``HEAD``) ersetzt.
+* Exit ``0`` = gruen, ``1`` = rot (Code, Policy oder Vorbereitung), ``2`` = ungueltiger Aufruf.
+* Genau **eine** JSON-Zeile auf stdout (der Report); Fortschritt nur auf stderr.
+* Report: ``passed`` (bool), ``failed_stage`` (``policy|compile|unittest|smoke|null``), ``error`` (str|null).
+  Der Dispatcher unterscheidet: ``failed_stage`` compile/unittest/smoke ohne ``error`` -> Retry;
+  Policy, ``error`` gesetzt, Exit 2, Absturz oder Timeout -> Task parken (Mensch).
 
-Stufen, in dieser Reihenfolge, Abbruch bei der ersten roten Stufe:
+Stufen -- alle in einer Kopie unter ``tempfile``, nie im Worktree und nie im Live-Repo:
 
-1. ``policy``   -- rot, wenn der Branch seit der Merge-Base geschuetzte Pfade aendert:
-                   ``tests/*``, ``tools/selfcode/*`` und ``human_only_globs`` aus
-                   ``neu.config.json`` des Live-Repos. Solche Aenderungen braucht einen Menschen.
-2. ``compile``  -- jede ``.py``-Datei im Staging wird mit ``compile()`` geparst.
-3. ``unittest`` -- ``python3 -W error::ResourceWarning -m unittest discover -s tests -t .``
-                   im Staging (Worktree-Code + Live-Tests), wie ``make test-core``.
-4. ``smoke``    -- ``python3 -m orchestrator --runtime-dir <tmp> status`` im Staging
-                   (faengt HR-03: kaputter Kern verhindert den naechsten Start).
+1. **Policy**: Was aendert der Branch gegenueber dem Merge-Base mit dem Live-HEAD? Treffer auf
+   ``tests/*``, ``tools/selfcode/*``, ``human_only_globs`` oder ``denied_globs`` (aus der
+   Live-``neu.config.json``) machen rot. *Regel von Finn:* Die Tests kommen aus dem Live-Repo,
+   nie aus dem Worktree des Workers -- ein Worker aendert nie das, was ihn prueft (Anti-Reward-Hacking).
+2. **Vorbereitung**: ``git archive HEAD`` des Worktrees in die Kopie; ``tests/`` wird aus dem Live-Repo
+   ueberblendet. Uncommittetes wird nicht geprueft (der Dispatcher weist es vorher ab).
+3. **Compile**: ``compileall`` ueber die Kopie -- Syntax ohne Import, ohne Nebeneffekt im Repo.
+4. **Unittest**: ``unittest discover`` in der Kopie, mit ``-W error::ResourceWarning`` wie ``make test-core``.
+5. **Smoke**: ``orchestrator --quiet status`` startet in der Kopie (nur wenn es ``orchestrator/`` gibt).
 
-Aufruf::
-
-    python3 tools/selfcode/sandbox_gate.py --worktree <pfad> --run-id <id> [--live-repo <pfad>] [--timeout 110]
-
-``--live-repo`` ist standardmaessig das Repo, in dem dieses Skript liegt.
-
-Ausgabe: genau eine JSON-Zeile auf stdout, Fortschritt auf stderr.
-Exit-Codes: 0 = Gate bestanden · 1 = Gate nicht bestanden · 2 = Aufruf ungueltig.
-
-Fail-closed: Fehlt etwas (Worktree, Git, ``tests/``) oder laeuft die Zeit ab, gilt das
-Gate als nicht bestanden. Nur stdlib (plus das ``git``-Binary).
+Das Gate importiert nichts aus dem Worktree (dort ist der Code ungeprueft) und schreibt nur in die
+Kopie sowie -- best effort und erst nach der Entscheidung -- in das Nexus-Ledger unter
+``<live-repo>/runtime/`` (``ledger/execution.jsonl`` + ``system.log``).
 """
 
 from __future__ import annotations
 
 import argparse
-import fnmatch
+import contextlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
 import time
-from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime
+from fnmatch import fnmatchcase
 from pathlib import Path
+from typing import Any
 
-SCHEMA = "neu/sandbox-gate"
-VERSION = "1.1"
+if __package__ in (None, ""):  # Skript-Aufruf durch den Dispatcher: Geschwistermodul direkt laden
+    from nexus import Ledger  # type: ignore[import-not-found]
+else:  # Import als Paket (Tests, Tooling)
+    from .nexus import Ledger
 
-EXIT_PASS = 0
-EXIT_FAIL = 1
+GATE_NAME = "E.D.I.T.H."
+GATE_VERSION = "8.3"
+
+EXIT_GREEN = 0
+EXIT_RED = 1
 EXIT_USAGE = 2
 
-DEFAULT_TIMEOUT_S = 110.0  # bleibt unter dem 120-s-Limit, mit dem der Dispatcher das Gate aufruft
+#: Gesamtbudget in Sekunden; der Dispatcher killt bei 120 s. Die volle Suite braucht etwa 55 s.
+DEFAULT_BUDGET_S = 110.0
 GIT_TIMEOUT_S = 30.0
-TAIL_LINES = 40
-DEFAULT_LIVE_REPO = Path(__file__).resolve().parents[2]
 
-# Immer geschuetzt, unabhaengig von neu.config.json: die Abnahme selbst.
-GATE_PROTECTED_GLOBS: tuple[str, ...] = ("tests/*", "tools/selfcode/*")
-# Fallback, falls neu.config.json im Live-Repo fehlt oder kaputt ist (Stand Audit 2026-11-08).
-FALLBACK_HUMAN_ONLY_GLOBS: tuple[str, ...] = (
-    "neu.config.json", "core/policy.py", "core/config.py", "core/kernel.py",
-    "orchestrator/runner.py", "orchestrator/planner.py", "orchestrator/kanban/sandbox.py",
-    "limbs/container.py", "limbs/registry.json", "protocol/operations.json",
-    "prompts/core/kernel_system.md", ".git/*", ".github/*",
+STAGE_POLICY = "policy"
+STAGE_COMPILE = "compile"
+STAGE_UNITTEST = "unittest"
+STAGE_SMOKE = "smoke"
+STAGES = (STAGE_POLICY, STAGE_COMPILE, STAGE_UNITTEST, STAGE_SMOKE)
+
+#: Immer geschuetzt, unabhaengig von der Konfiguration: die Pruefung themselves.
+POLICY_ALWAYS_PROTECTED: tuple[str, ...] = ("tests/*", "tools/selfcode/*")
+
+#: Duplikat der Defaults aus ``core/config.py`` -- bewusst, das Gate importiert kein Repo-Modul.
+DEFAULT_HUMAN_ONLY_GLOBS: tuple[str, ...] = (
+    "neu.config.json",
+    "core/policy.py",
+    "core/config.py",
+    "core/kernel.py",
+    "orchestrator/runner.py",
+    "orchestrator/planner.py",
+    "orchestrator/kanban/sandbox.py",
+    "limbs/container.py",
+    "limbs/registry.json",
+    "protocol/operations.json",
+    "prompts/core/kernel_system.md",
+    ".git/*",
+    ".github/*",
+)
+DEFAULT_DENIED_GLOBS: tuple[str, ...] = (
+    ".git/*",
+    ".github/*",
+    "runtime/*",
+    "node_modules/*",
+    "dist/*",
+    "frontend/.next/*",
+    "*.bak",
+    "*.log",
 )
 
-SKIP_DIRS = frozenset({".git", "__pycache__", "node_modules", ".venv", "venv", ".next", "runtime", "workspace"})
+#: Verzeichnisse, die ``compileall`` ueberspringt (Fremdcode, Build-Artefakte, Laufzeit).
+COMPILE_EXCLUDE = (
+    r"(^|/)(node_modules|\.git|\.mypy_cache|\.ruff_cache|\.pytest_cache|\.tox|\.venv|__pycache__|"
+    r"frontend|runtime|workspace|rust|docker|graphify-out|obsidian_vault)(/|$)"
+)
+
+_OVERLAY_IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc")
+_UNITTEST_TAIL_LINES = 40
+
+_RE_RAN = re.compile(r"^Ran (\d+) tests? in ([\d.]+)s", re.MULTILINE)
+_RE_FINAL = re.compile(r"^(OK|FAILED)\s*(?:\(([^)]*)\))?\s*$", re.MULTILINE)
+_RE_COUNT = re.compile(r"(failures|errors|skipped)=(\d+)")
 
 
-class GateError(Exception):
-    """Vorbereitung des Gates gescheitert (fail-closed)."""
+# --------------------------------------------------------------------------- Datenstrukturen
+@dataclass
+class StageResult:
+    """Ergebnis einer Stufe. ``status``: passed | failed | skipped."""
+
+    name: str
+    status: str
+    duration_s: float = 0.0
+    exit_code: int | None = None
+    detail: dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
 
 
 @dataclass
-class Stage:
-    name: str
-    status: str = "skipped"  # passed | failed | skipped
+class Report:
+    """Der Report als genau eine JSON-Zeile. Die ersten drei Felder sind der Dispatcher-Vertrag."""
+
+    passed: bool
+    failed_stage: str | None
+    error: str | None
+    run_id: str
+    gate: str = GATE_NAME
+    gate_version: str = GATE_VERSION
+    worktree_head: str | None = None
+    live_head: str | None = None
+    merge_base: str | None = None
+    changed_files: list[str] = field(default_factory=list)
+    stages: dict[str, StageResult] = field(default_factory=dict)
     duration_s: float = 0.0
-    returncode: int | None = None
-    timed_out: bool = False
-    detail: str = ""
-    output_tail: list[str] = field(default_factory=list)
+    budget_s: float = DEFAULT_BUDGET_S
+
+    def line(self) -> str:
+        data = self.to_dict()
+        return json.dumps(data, ensure_ascii=False, sort_keys=True, default=str)
+
+    def to_dict(self) -> dict[str, Any]:
+        data = asdict(self)
+        data["stages"] = {name: stage.to_dict() for name, stage in self.stages.items()}
+        return data
 
 
-def _tail(text: str, n: int = TAIL_LINES) -> list[str]:
-    return text.splitlines()[-n:]
+class GateUsageError(Exception):
+    """Ungueltiger Aufruf (Exit 2): Live-Repo fehlt oder ist kein Git-Checkout."""
 
 
-def _log(msg: str) -> None:
-    print(f"[sandbox_gate] {msg}", file=sys.stderr, flush=True)
+class GatePreparationError(Exception):
+    """Vorbereitung gescheitert (Exit 1 ohne Stufe): Worktree kein Git, ``git archive`` rot."""
 
 
-def _git(repo: Path, *args: str) -> str:
+class _Budget:
+    """Restbudget gegenueber dem Start; Stufen bekommen hoechstens den Rest."""
+
+    def __init__(self, budget_s: float) -> None:
+        self.deadline = time.monotonic() + budget_s
+
+    def remaining(self) -> float:
+        return max(0.05, self.deadline - time.monotonic())
+
+
+# --------------------------------------------------------------------------- Hilfsfunktionen
+def run_git(cwd: Path, *args: str, timeout: float = GIT_TIMEOUT_S) -> tuple[int, str, str]:
+    """``git -C cwd args`` -- liefert (exit, stdout, stderr)."""
+    proc = subprocess.run(
+        ["git", "-C", str(cwd), *args],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout,
+        check=False,
+    )
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+def git_head(path: Path) -> str | None:
+    """Commit-Hash von HEAD oder ``None``, wenn ``path`` kein Git-Checkout ist."""
+    try:
+        rc, out, _ = run_git(path, "rev-parse", "--verify", "HEAD")
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return out.strip() if rc == 0 and out.strip() else None
+
+
+def load_globs(live_repo: Path) -> tuple[list[str], list[str]]:
+    """``human_only_globs`` und ``denied_globs`` aus der Live-``neu.config.json`` (sonst Defaults)."""
+    human_only = list(DEFAULT_HUMAN_ONLY_GLOBS)
+    denied = list(DEFAULT_DENIED_GLOBS)
+    config_file = live_repo / "neu.config.json"
+    if config_file.is_file():
+        try:
+            raw = json.loads(config_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raw = {}
+        if isinstance(raw, dict):
+            for key, target in (("human_only_globs", human_only), ("denied_globs", denied)):
+                value = raw.get(key)
+                if isinstance(value, list) and all(isinstance(item, str) for item in value):
+                    target[:] = value
+    return human_only, denied
+
+
+def fnmatch_any(rel_path: str, globs: list[str] | tuple[str, ...]) -> str | None:
+    """Erstes Muster, das auf ``rel_path`` passt (fnmatch wie ``core/policy.py``), sonst ``None``."""
+    normalized = rel_path.replace(os.sep, "/").lstrip("./")
+    for pattern in globs:
+        if fnmatchcase(normalized, pattern):
+            return pattern
+    return None
+
+
+def policy_violations(changed_files: list[str], human_only: list[str], denied: list[str]) -> list[dict[str, str]]:
+    """Alle geaenderten Pfade, die das Gate policy-rot machen, mit begruendendem Muster."""
+    violations: list[dict[str, str]] = []
+    for rel in changed_files:
+        pattern = fnmatch_any(rel, POLICY_ALWAYS_PROTECTED)
+        reason = "always_protected"
+        if pattern is None:
+            pattern = fnmatch_any(rel, human_only)
+            reason = "human_only"
+        if pattern is None:
+            pattern = fnmatch_any(rel, denied)
+            reason = "denied"
+        if pattern is not None:
+            violations.append({"path": rel, "pattern": pattern, "reason": reason})
+    return violations
+
+
+def changed_paths(worktree: Path, base: str, head: str) -> list[str]:
+    """Pfade, die der Branch gegenueber ``base`` aendert (Repo-relativ, ``/``-Separator)."""
+    rc, out, err = run_git(worktree, "diff", "--name-only", "--no-renames", base, head)
+    if rc != 0:
+        raise GatePreparationError(f"git diff failed: {err.strip() or out.strip()}")
+    return sorted({line.strip().replace(os.sep, "/") for line in out.splitlines() if line.strip()})
+
+
+def _safe_extract(archive: Path, dest: Path) -> int:
+    """Entpackt ``git archive`` ohne Symlinks/Links und ohne Pfade ausserhalb von ``dest``.
+
+    Liefert die Zahl der uebersprungenen Mitglieder (alles, was weder Datei noch Verzeichnis ist).
+    """
+    skipped = 0
+    with tarfile.open(archive, "r:") as tar:
+        for member in tar.getmembers():
+            rel = Path(member.name)
+            if rel.is_absolute() or ".." in rel.parts or not member.name:
+                skipped += 1
+                continue
+            target = dest / rel
+            if member.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+            elif member.isfile():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                source = tar.extractfile(member)
+                if source is None:
+                    skipped += 1
+                    continue
+                with source, target.open("wb") as handle:
+                    shutil.copyfileobj(source, handle)
+                os.chmod(target, member.mode & 0o777)
+            else:
+                skipped += 1  # Symlinks, Submodule, Sockets: nicht in die Kopie
+    return skipped
+
+
+def export_worktree(worktree: Path, dest: Path) -> int:
+    """``git archive HEAD`` des Worktrees nach ``dest``. Liefert die Zahl uebersprungener Mitglieder."""
+    with tempfile.NamedTemporaryFile(suffix=".tar", delete=False) as handle:
+        archive = Path(handle.name)
     try:
         proc = subprocess.run(
-            ["git", "-C", str(repo), *args],
-            stdin=subprocess.DEVNULL, capture_output=True, text=True,
-            timeout=GIT_TIMEOUT_S, check=False,
+            ["git", "-C", str(worktree), "archive", "--format=tar", "-o", str(archive), "HEAD"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=GIT_TIMEOUT_S,
+            check=False,
         )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise GateError(f"git {' '.join(args)} fehlgeschlagen: {exc}") from exc
-    if proc.returncode != 0:
-        raise GateError(f"git {' '.join(args)} in {repo}: {proc.stderr.strip()}")
-    return proc.stdout
-
-
-def _git_archive(repo: Path, rev: str, dest: Path, paths: Sequence[str] = ()) -> None:
-    """Entpackt ``git archive <rev> [paths]`` nach ``dest`` (nur committeter Inhalt)."""
-    with tempfile.TemporaryFile() as buf:
-        try:
-            proc = subprocess.run(
-                ["git", "-C", str(repo), "archive", "--format=tar", rev, *paths],
-                stdin=subprocess.DEVNULL, stdout=buf, stderr=subprocess.PIPE,
-                timeout=GIT_TIMEOUT_S, check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            raise GateError(f"git archive fehlgeschlagen: {exc}") from exc
         if proc.returncode != 0:
-            raise GateError(f"git archive {rev} in {repo}: {proc.stderr.decode('utf-8', 'replace').strip()}")
-        buf.seek(0)
-        with tarfile.open(fileobj=buf, mode="r:") as tar:
-            if hasattr(tarfile, "data_filter"):  # Python >= 3.11.4 / 3.12
-                tar.extractall(dest, filter="data")
-            else:  # pragma: no cover - aeltere 3.11-Patchstaende; Quelle ist das eigene git archive
-                tar.extractall(dest)
+            raise GatePreparationError(f"git archive failed: {(proc.stderr or proc.stdout).strip()[-400:]}")
+        return _safe_extract(archive, dest)
+    finally:
+        archive.unlink(missing_ok=True)
 
 
-def load_protected_globs(live_repo: Path) -> list[str]:
-    globs = list(GATE_PROTECTED_GLOBS)
-    human_only: list[str] = list(FALLBACK_HUMAN_ONLY_GLOBS)
+def overlay_tests(live_repo: Path, sandbox: Path) -> None:
+    """``tests/`` der Kopie durch das Live-``tests/`` ersetzen -- Regel von Finn."""
+    live_tests = live_repo / "tests"
+    if not live_tests.is_dir():
+        return
+    target = sandbox / "tests"
+    if target.exists():
+        shutil.rmtree(target)
+    shutil.copytree(live_tests, target, ignore=_OVERLAY_IGNORE)
+
+
+def _run(
+    argv: list[str],
+    *,
+    cwd: Path,
+    timeout: float,
+    env: dict[str, str] | None = None,
+) -> tuple[int | None, str, str, bool]:
+    """Subprozess mit Timeout; liefert (exit|None, stdout, stderr, timed_out)."""
     try:
-        data = json.loads((live_repo / "neu.config.json").read_text(encoding="utf-8"))
-        configured = data.get("human_only_globs")
-        if isinstance(configured, list) and all(isinstance(g, str) for g in configured):
-            human_only = list(configured)
-    except (OSError, ValueError):
-        pass
-    for g in human_only:
-        if g not in globs:
-            globs.append(g)
-    return globs
+        proc = subprocess.run(
+            argv,
+            cwd=str(cwd),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            env=env,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        out = exc.stdout.decode("utf-8", "replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+        err = exc.stderr.decode("utf-8", "replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+        return None, out, err, True
+    return proc.returncode, proc.stdout, proc.stderr, False
 
 
-def stage_policy(changed: Sequence[str], protected: Sequence[str], base: str) -> Stage:
-    stage = Stage("policy")
-    hits = [p for p in changed if any(fnmatch.fnmatch(p, g) for g in protected)]
-    if hits:
-        stage.status = "failed"
-        stage.detail = f"{len(hits)} geschuetzte Pfade seit {base[:12]} geaendert; Uebernahme nur durch einen Menschen."
-        stage.output_tail = hits[:TAIL_LINES]
-    else:
-        stage.status = "passed"
-        stage.detail = f"{len(changed)} geaenderte Pfade seit {base[:12]}, keiner geschuetzt."
-    return stage
+def parse_unittest(output: str) -> dict[str, Any]:
+    """Zusammenfassung aus der unittest-Ausgabe: Anzahl, OK/FAILED, Fehler-/Skip-Zaehler, Schwanz."""
+    counts = {"failures": 0, "errors": 0, "skipped": 0}
+    for line in output.splitlines():
+        for key, value in _RE_COUNT.findall(line):
+            counts[key] = int(value)
+    ran = _RE_RAN.search(output)
+    finals = _RE_FINAL.findall(output)
+    verdict = finals[-1][0] if finals else None
+    tail = [line for line in output.splitlines() if line.strip()][-_UNITTEST_TAIL_LINES:]
+    return {
+        "ran": int(ran.group(1)) if ran else 0,
+        "verdict": verdict,
+        **counts,
+        "tail": tail,
+    }
 
 
-def iter_python_files(root: Path) -> list[Path]:
-    files: list[Path] = []
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
-        files.extend(Path(dirpath) / n for n in sorted(filenames) if n.endswith(".py"))
-    return files
+def _tail(text: str, lines: int = 15) -> list[str]:
+    return [line for line in text.splitlines() if line.strip()][-lines:]
 
 
-def stage_compile(staging: Path) -> Stage:
-    stage = Stage("compile")
-    errors: list[str] = []
-    files = iter_python_files(staging)
-    for path in files:
-        rel = path.relative_to(staging)
-        try:
-            compile(path.read_bytes(), str(rel), "exec", dont_inherit=True)
-        except SyntaxError as exc:
-            errors.append(f"{rel}:{exc.lineno}: SyntaxError: {exc.msg}")
-        except (ValueError, OSError) as exc:  # z. B. Nullbytes, Lesefehler
-            errors.append(f"{rel}: {type(exc).__name__}: {exc}")
-    if not files:
-        stage.status, stage.detail = "failed", "Keine .py-Dateien gefunden."
-    elif errors:
-        stage.status = "failed"
-        stage.detail = f"{len(errors)} von {len(files)} Dateien nicht kompilierbar."
-        stage.output_tail = errors[:TAIL_LINES]
-    else:
-        stage.status, stage.detail = "passed", f"{len(files)} Dateien kompiliert."
-    return stage
+def subprocess_env(python: str | None = None) -> dict[str, str]:
+    """Umgebung der Stufen: ererbt, plus Git-Identitaet und Nested-Gate-Markierung.
 
-
-def _child_env(root: Path) -> dict[str, str]:
-    """Umgebung fuer Subprozesse: Importe nur aus dem Staging, kein Bytecode."""
+    Die Git-Identitaet fehlt in Diensten oft; Tests mit echten Temp-Repos scheitern sonst aus
+    Umgebungsgruenden rot. Vorhandene Werte werden nie ueberschrieben.
+    """
     env = dict(os.environ)
-    env["PYTHONPATH"] = str(root)
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
-    env["PYTHONNOUSERSITE"] = "1"
-    env.pop("PYTHONSTARTUP", None)
+    env.setdefault("GIT_AUTHOR_NAME", "nio-gate")
+    env.setdefault("GIT_AUTHOR_EMAIL", "gate@nio.invalid")
+    env.setdefault("GIT_COMMITTER_NAME", "nio-gate")
+    env.setdefault("GIT_COMMITTER_EMAIL", "gate@nio.invalid")
+    # Tests des Gates selbst lassen wir im Gate weg: sonst prueft das Gate sich selbst rekursiv.
+    env["NIO_GATE_IN_GATE"] = "1"
+    if python:
+        env["NIO_GATE_PYTHON"] = python
     return env
 
 
-def _decode(value: object) -> str:
-    if isinstance(value, bytes):
-        return value.decode("utf-8", "replace")
-    return value if isinstance(value, str) else ""
+# --------------------------------------------------------------------------- Stufen
+def compile_stage(sandbox: Path, *, python: str, timeout: float, env: dict[str, str]) -> StageResult:
+    """``compileall -q`` ueber die Kopie: Syntaxfehler machen rot, ohne etwas zu importieren."""
+    started = time.monotonic()
+    argv = [python, "-m", "compileall", "-q", "-x", COMPILE_EXCLUDE, str(sandbox)]
+    code, out, err, timed_out = _run(argv, cwd=sandbox, timeout=timeout, env=env)
+    duration = time.monotonic() - started
+    if timed_out:
+        return StageResult(STAGE_COMPILE, "failed", duration, None, {"timeout": True})
+    if code != 0:
+        return StageResult(STAGE_COMPILE, "failed", duration, code, {"tail": _tail(err or out)})
+    return StageResult(STAGE_COMPILE, "passed", duration, code, {"files": sum(1 for _ in sandbox.rglob("*.py"))})
 
 
-def _run_stage(name: str, argv: Sequence[str], cwd: Path, timeout_s: float) -> Stage:
-    stage = Stage(name)
-    if timeout_s <= 0:
-        stage.status, stage.timed_out = "failed", True
-        stage.detail = "Kein Zeitbudget mehr fuer diese Stufe."
-        return stage
-    try:
-        proc = subprocess.run(
-            list(argv), cwd=cwd, env=_child_env(cwd), stdin=subprocess.DEVNULL,
-            capture_output=True, text=True, errors="replace", timeout=timeout_s, check=False,
-        )
-    except subprocess.TimeoutExpired as exc:
-        stage.status, stage.timed_out = "failed", True
-        stage.detail = f"Timeout nach {timeout_s:.1f}s."
-        stage.output_tail = _tail(_decode(exc.stdout) + _decode(exc.stderr))
-        return stage
-    except OSError as exc:
-        stage.status, stage.detail = "failed", f"Start fehlgeschlagen: {exc}"
-        return stage
-    stage.returncode = proc.returncode
-    stage.output_tail = _tail(proc.stdout + proc.stderr)
-    if proc.returncode == 0:
-        stage.status = "passed"
-    else:
-        stage.status, stage.detail = "failed", f"Exit-Code {proc.returncode}."
-    return stage
+def unittest_stage(sandbox: Path, *, python: str, timeout: float, env: dict[str, str], tests: list[str]) -> StageResult:
+    """``unittest discover`` (oder explizite Ziele) in der Kopie. Null Tests gelten als rot."""
+    started = time.monotonic()
+    live_style = ["discover", "-s", "tests", "-t", ".", "-q"] if not tests else [*tests, "-q"]
+    argv = [python, "-W", "error::ResourceWarning", "-m", "unittest", *live_style]
+    code, out, err, timed_out = _run(argv, cwd=sandbox, timeout=timeout, env=env)
+    duration = time.monotonic() - started
+    if timed_out:
+        return StageResult(STAGE_UNITTEST, "failed", duration, None, {"timeout": True, "tail": _tail(err or out)})
+    summary = parse_unittest(err + "\n" + out)
+    detail = dict(summary)
+    if code != 0 or summary["ran"] == 0:
+        detail["error"] = "0 Tests gelaufen" if summary["ran"] == 0 else f"exit {code}"
+        return StageResult(STAGE_UNITTEST, "failed", duration, code, detail)
+    detail.pop("tail", None)
+    return StageResult(STAGE_UNITTEST, "passed", duration, code, detail)
 
 
-def stage_unittest(staging: Path, timeout_s: float, python: str) -> Stage:
-    if not (staging / "tests").is_dir():
-        return Stage("unittest", status="failed", detail="tests/ fehlt im Live-Repo.")
-    argv = [python, "-W", "error::ResourceWarning", "-m", "unittest", "discover", "-s", "tests", "-t", ".", "-q"]
-    return _run_stage("unittest", argv, staging, timeout_s)
+def smoke_stage(sandbox: Path, *, python: str, timeout: float, env: dict[str, str]) -> StageResult:
+    """Orchestrator in der Kopie starten: ein Kern, der nicht mehr bootet, ist rot."""
+    started = time.monotonic()
+    if not (sandbox / "orchestrator" / "__main__.py").is_file():
+        return StageResult(STAGE_SMOKE, "skipped", 0.0, None, {"reason": "kein orchestrator/-Paket in der Kopie"})
+    code, out, err, timed_out = _run([python, "-m", "orchestrator", "--quiet", "status"], cwd=sandbox, timeout=timeout, env=env)
+    duration = time.monotonic() - started
+    if timed_out:
+        return StageResult(STAGE_SMOKE, "failed", duration, None, {"timeout": True})
+    if code != 0:
+        return StageResult(STAGE_SMOKE, "failed", duration, code, {"tail": _tail(err or out)})
+    return StageResult(STAGE_SMOKE, "passed", duration, code, {})
 
 
-def stage_smoke(staging: Path, timeout_s: float, python: str) -> Stage:
-    if not (staging / "orchestrator").is_dir():
-        return Stage("smoke", status="failed", detail="Paket orchestrator/ fehlt im Branch.")
-    with tempfile.TemporaryDirectory(prefix="sandbox-gate-runtime-") as runtime_dir:
-        argv = [python, "-m", "orchestrator", "--runtime-dir", runtime_dir, "status"]
-        return _run_stage("smoke", argv, staging, timeout_s)
-
-
+# --------------------------------------------------------------------------- Ablauf
 def run_gate(
     worktree: Path,
     run_id: str,
-    live_repo: Path = DEFAULT_LIVE_REPO,
-    timeout_s: float = DEFAULT_TIMEOUT_S,
+    live_repo: Path,
+    *,
+    budget_s: float = DEFAULT_BUDGET_S,
     python: str | None = None,
-) -> dict:
-    python = python or sys.executable
+    tests: list[str] | None = None,
+    sandbox_root: Path | None = None,
+    ledger_root: Path | None = None,
+) -> tuple[int, Report]:
+    """Prueft den Worktree und liefert ``(exit_code, report)``. Nebenwirkung: Ledger-Eintrag."""
+    interpreter = python or sys.executable
+    worktree = Path(worktree).resolve()
+    live_repo = Path(live_repo).resolve()
     started = time.monotonic()
-    started_at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-    report: dict = {
-        "schema": SCHEMA, "version": VERSION, "run_id": run_id,
-        "worktree": str(worktree), "live_repo": str(live_repo),
-        "passed": False, "failed_stage": None, "error": None,
-        "head": None, "live_head": None, "merge_base": None, "changed_files": [],
-        "started_at": started_at, "duration_s": 0.0, "timeout_s": timeout_s, "stages": [],
-    }
+    budget = _Budget(budget_s)
 
-    def remaining() -> float:
-        return timeout_s - (time.monotonic() - started)
-
-    with tempfile.TemporaryDirectory(prefix=f"sandbox-gate-{run_id[:32]}-") as tmp:
-        staging = Path(tmp) / "staging"
-        staging.mkdir()
-        try:
-            head = _git(worktree, "rev-parse", "HEAD").strip()
-            live_head = _git(live_repo, "rev-parse", "HEAD").strip()
-            base = _git(worktree, "merge-base", live_head, head).strip()
-            changed = [p for p in _git(worktree, "diff", "--name-only", "--no-renames", base, head).splitlines() if p]
-            report.update(head=head, live_head=live_head, merge_base=base, changed_files=changed)
-            _git_archive(worktree, head, staging)
-            shutil.rmtree(staging / "tests", ignore_errors=True)
-            if "tests" in _git(live_repo, "ls-tree", "--name-only", live_head).split():
-                _git_archive(live_repo, live_head, staging, ["tests"])
-            protected = load_protected_globs(live_repo)
-        except GateError as exc:
-            _log(f"Run {run_id}: Vorbereitung gescheitert: {exc}")
-            report.update(error=str(exc), duration_s=round(time.monotonic() - started, 3))
-            return report
-
-        steps: list[tuple[str, Callable[[], Stage]]] = [
-            ("policy", lambda: stage_policy(changed, protected, base)),
-            ("compile", lambda: stage_compile(staging)),
-            ("unittest", lambda: stage_unittest(staging, remaining(), python)),
-            ("smoke", lambda: stage_smoke(staging, remaining(), python)),
-        ]
-        stages: list[Stage] = []
-        failed = False
-        for name, step in steps:
-            if failed:
-                stages.append(Stage(name, detail="Uebersprungen nach vorheriger roter Stufe."))
-                continue
-            _log(f"Run {run_id}: Stufe {name} ...")
-            t0 = time.monotonic()
-            stage = step()
-            stage.duration_s = round(time.monotonic() - t0, 3)
-            _log(f"Run {run_id}: Stufe {name} -> {stage.status} ({stage.duration_s}s) {stage.detail}".rstrip())
-            stages.append(stage)
-            failed = stage.status != "passed"
-
-    report.update(
-        passed=not failed,
-        failed_stage=next((s.name for s in stages if s.status == "failed"), None),
-        duration_s=round(time.monotonic() - started, 3),
-        stages=[asdict(s) for s in stages],
-    )
-    return report
-
-
-def _usage_error(run_id: str, worktree: str, message: str) -> int:
-    _log(message)
-    print(json.dumps({
-        "schema": SCHEMA, "version": VERSION, "run_id": run_id, "worktree": worktree,
-        "passed": False, "failed_stage": None, "error": message, "stages": [],
-    }, ensure_ascii=False))
-    return EXIT_USAGE
-
-
-def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        description="Sandbox-Gate: policy, compile, unittest, smoke fuer einen Worktree-Branch (SC-05).")
-    parser.add_argument("--worktree", required=True, help="Pfad zum zu pruefenden Git-Worktree")
-    parser.add_argument("--run-id", required=True, help="Kennung des Kanban-Laufs (Bericht und Log)")
-    parser.add_argument("--live-repo", default=str(DEFAULT_LIVE_REPO),
-                        help="Live-Repo, aus dem Tests und Schutzregeln kommen (Standard: Repo dieses Skripts)")
-    parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_S,
-                        help=f"Gesamtbudget in Sekunden (Standard {DEFAULT_TIMEOUT_S:g})")
-    args = parser.parse_args(argv)
-
-    if not args.run_id.strip():
-        return _usage_error(args.run_id, args.worktree, "--run-id darf nicht leer sein.")
-    if args.timeout <= 0:
-        return _usage_error(args.run_id, args.worktree, "--timeout muss positiv sein.")
-    worktree = Path(args.worktree).resolve()
-    live_repo = Path(args.live_repo).resolve()
+    if not live_repo.is_dir() or git_head(live_repo) is None:
+        raise GateUsageError(f"Live-Repo nicht gefunden oder kein Git-Checkout: {live_repo}")
     if not worktree.is_dir():
-        return _usage_error(args.run_id, args.worktree, f"Worktree nicht gefunden: {worktree}")
-    if not live_repo.is_dir():
-        return _usage_error(args.run_id, args.worktree, f"Live-Repo nicht gefunden: {live_repo}")
+        raise GateUsageError(f"Worktree nicht gefunden: {worktree}")
 
-    report = run_gate(worktree, args.run_id, live_repo=live_repo, timeout_s=args.timeout)
-    print(json.dumps(report, ensure_ascii=False))
-    return EXIT_PASS if report["passed"] else EXIT_FAIL
+    report = Report(passed=False, failed_stage=None, error=None, run_id=run_id, budget_s=budget_s)
+    report.live_head = git_head(live_repo)
+    report.worktree_head = git_head(worktree)
+
+    sandbox: Path | None = None
+    exit_code = EXIT_RED
+    try:
+        if report.worktree_head is None:
+            raise GatePreparationError(f"Worktree ist kein Git-Checkout: {worktree}")
+        rc, out, _ = run_git(worktree, "merge-base", report.live_head or "HEAD", report.worktree_head)
+        report.merge_base = out.strip() if rc == 0 and out.strip() else report.live_head
+
+        # 1) Policy -- vor jeder Kopie: Geschuetztes wird gar nicht erst geprueft, sondern gemeldet.
+        policy_started = time.monotonic()
+        report.changed_files = changed_paths(worktree, report.merge_base or report.live_head or "HEAD", report.worktree_head)
+        human_only, denied = load_globs(live_repo)
+        violations = policy_violations(report.changed_files, human_only, denied)
+        policy_detail: dict[str, Any] = {"changed": len(report.changed_files), "violations": violations}
+        report.stages[STAGE_POLICY] = StageResult(
+            STAGE_POLICY, "failed" if violations else "passed", time.monotonic() - policy_started, None, policy_detail
+        )
+        if violations:
+            report.failed_stage = STAGE_POLICY
+            report.error = None  # Policy-Rot ist eine Entscheidung, kein Fehler -> Dispatcher parkt den Task
+            return _finish(exit_code, report, started, None, live_repo, ledger_root)
+
+        # 2) Vorbereitung: Kopie aus git archive, tests/ aus dem Live-Repo.
+        env = subprocess_env(interpreter)
+        if sandbox_root is not None:
+            sandbox_root.mkdir(parents=True, exist_ok=True)
+        sandbox = Path(tempfile.mkdtemp(prefix=f"nio-gate-{_slug(run_id)}-", dir=sandbox_root))
+        skipped = export_worktree(worktree, sandbox)
+        overlay_tests(live_repo, sandbox)
+        report.stages["prepare"] = StageResult("prepare", "passed", 0.0, None, {"skipped_members": skipped})
+
+        # 3) Compile.
+        compile_result = compile_stage(sandbox, python=interpreter, timeout=budget.remaining(), env=env)
+        report.stages[STAGE_COMPILE] = compile_result
+        if compile_result.status != "passed":
+            report.failed_stage = STAGE_COMPILE
+            if compile_result.detail.get("timeout"):
+                report.error = "Budget erschöpft in 'compile'"
+            return _finish(exit_code, report, started, sandbox, live_repo, ledger_root)
+
+        # 4) Unittest.
+        unittest_result = unittest_stage(
+            sandbox, python=interpreter, timeout=budget.remaining(), env=env, tests=list(tests or [])
+        )
+        report.stages[STAGE_UNITTEST] = unittest_result
+        if unittest_result.status != "passed":
+            report.failed_stage = STAGE_UNITTEST
+            if unittest_result.detail.get("timeout"):
+                report.error = "Budget erschöpft in 'unittest'"
+            return _finish(exit_code, report, started, sandbox, live_repo, ledger_root)
+
+        # 5) Smoke.
+        smoke_result = smoke_stage(sandbox, python=interpreter, timeout=min(budget.remaining(), 30.0), env=env)
+        report.stages[STAGE_SMOKE] = smoke_result
+        if smoke_result.status == "failed":
+            report.failed_stage = STAGE_SMOKE
+            if smoke_result.detail.get("timeout"):
+                report.error = "Budget erschöpft in 'smoke'"
+            return _finish(exit_code, report, started, sandbox, live_repo, ledger_root)
+
+        report.passed = True
+        exit_code = EXIT_GREEN
+        return _finish(exit_code, report, started, sandbox, live_repo, ledger_root)
+    except GatePreparationError as exc:
+        report.error = str(exc)
+        report.failed_stage = None
+        return _finish(EXIT_RED, report, started, sandbox, live_repo, ledger_root)
+    except Exception as exc:  # das Gate meldet jeden unerwarteten Fehler als Report, nie als Traceback
+        report.error = f"{type(exc).__name__}: {exc}"
+        report.failed_stage = None
+        return _finish(EXIT_RED, report, started, sandbox, live_repo, ledger_root)
+
+
+def _slug(value: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_.-]+", "_", value)[:40] or "run"
+
+
+def _finish(
+    exit_code: int,
+    report: Report,
+    started: float,
+    sandbox: Path | None,
+    live_repo: Path,
+    ledger_root: Path | None,
+) -> tuple[int, Report]:
+    """Aufraeumen (GREEN-Regel: Auto-Cleanup), Ledger-Eintrag best effort, Report vervollstaendigen."""
+    report.duration_s = round(time.monotonic() - started, 3)
+    if sandbox is not None:
+        shutil.rmtree(sandbox, ignore_errors=True)
+    tier = "RED" if report.failed_stage == STAGE_POLICY else "YELLOW"
+    root = ledger_root or _default_ledger_root(live_repo)
+    with contextlib.suppress(Exception):  # Telemetrie darf das Urteil nie aendern
+        Ledger(root).append(
+            "VERIFY",
+            job_id=report.run_id,
+            noir_risk_tier=tier,
+            verifier_kernel=GATE_NAME,
+            verification_exit_code=exit_code,
+            paths=report.changed_files,
+            post_patch_sha256={"worktree_head": report.worktree_head or "", "live_head": report.live_head or ""},
+            detail={
+                "passed": report.passed,
+                "failed_stage": report.failed_stage,
+                "error": report.error,
+                "merge_base": report.merge_base,
+                "duration_s": report.duration_s,
+                "unittest": report.stages[STAGE_UNITTEST].detail if STAGE_UNITTEST in report.stages else None,
+            },
+        )
+    return exit_code, report
+
+
+def _default_ledger_root(live_repo: Path) -> Path:
+    override = os.environ.get("NIO_GATE_RUNTIME_DIR", "").strip()
+    return Path(override) if override else live_repo / "runtime"
+
+
+# --------------------------------------------------------------------------- CLI
+class _Parser(argparse.ArgumentParser):
+    """Argumente; auch ein Nutzungsfehler druckt genau eine JSON-Zeile (Exit 2)."""
+
+    def error(self, message: str) -> None:  # type: ignore[override]
+        report = Report(passed=False, failed_stage=None, error=f"Nutzungsfehler: {message}", run_id="-")
+        sys.stdout.write(report.line() + "\n")
+        self.exit(EXIT_USAGE)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = _Parser(prog="sandbox_gate.py", description="E.D.I.T.H. Sandbox-Gate: prueft einen Worker-Worktree vor dem Merge.")
+    parser.add_argument("--worktree", required=True, help="Git-Worktree des Workers (es wird HEAD geprueft, nicht das Arbeitsverzeichnis)")
+    parser.add_argument("--run-id", required=True, help="Kanban-Run-ID (fuer Report und Ledger)")
+    parser.add_argument("--live-repo", required=True, help="Ziel-Checkout (Live-Repo): Quelle von tests/, neuropolicy und Merge-Ziel")
+    parser.add_argument("--budget-s", type=float, default=DEFAULT_BUDGET_S, help=f"Gesamtbudget in Sekunden (Default {DEFAULT_BUDGET_S:g})")
+    parser.add_argument("--python", default=None, help="Interpreter fuer die Stufen (Default: dieser)")
+    parser.add_argument("--tests", default="", help="Komma-getrennte unittest-Ziele statt 'discover' (z. B. tests.test_policy)")
+    parser.add_argument("--sandbox-root", default=None, help="Verzeichnis fuer die Kopie (Default: System-Temp)")
+    parser.add_argument("--runtime-dir", default=None, help="Ledger-Wurzel (Default: <live-repo>/runtime, env NIO_GATE_RUNTIME_DIR)")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    tests = [item.strip() for item in args.tests.split(",") if item.strip()]
+    worktree = Path(args.worktree)
+    live_repo = Path(args.live_repo)
+    try:
+        exit_code, report = run_gate(
+            worktree,
+            args.run_id,
+            live_repo,
+            budget_s=max(0.1, args.budget_s),
+            python=args.python,
+            tests=tests,
+            sandbox_root=Path(args.sandbox_root) if args.sandbox_root else None,
+            ledger_root=Path(args.runtime_dir) if args.runtime_dir else None,
+        )
+    except GateUsageError as exc:
+        report = Report(passed=False, failed_stage=None, error=str(exc), run_id=args.run_id)
+        exit_code = EXIT_USAGE
+    sys.stdout.write(report.line() + "\n")
+    sys.stdout.flush()
+    return exit_code
 
 
 if __name__ == "__main__":
