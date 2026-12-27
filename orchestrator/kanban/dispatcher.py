@@ -191,8 +191,7 @@ class Dispatcher:
         if not worker or worker.status != WorkerStatus.IDLE or self.breaker.is_open(worker):
             return False
 
-        deadline = self.config.task_deadline_s
-        ttl = deadline + 60
+        ttl = self._lease_s()
 
         lock_worker = await self.locks.acquire(f"worker:{worker_uid}", self.owner_id, ttl)
         if not lock_worker:
@@ -231,6 +230,49 @@ class Dispatcher:
         task_obj.add_done_callback(lambda _: self._active.pop(task_id, None))
         return True
 
+    def _lease_s(self) -> float:
+        """Gueltigkeit von Locks und Token. Ohne Limit eine Stunde; ``_keep_alive`` verlaengert sie."""
+        return (self.config.run_limit_s or 3600.0) + 60
+
+    async def _keep_alive(self, task_id: str, worker_uid: str, token: str) -> None:
+        """Haelt Locks und Token eines Laufs gueltig, solange der Dispatcher ihn betreut."""
+        while True:
+            await asyncio.sleep(60.0)
+            try:
+                for key in (f"task:{task_id}", f"worker:{worker_uid}"):
+                    await self.locks.refresh(key, self.owner_id, self._lease_s())
+                await self.tokens.put(token, {"task_id": task_id, "worker_uid": worker_uid}, self._lease_s())
+            except Exception as e:
+                self.log.warning(f"Verlaengern von Locks/Token fuer {task_id} fehlgeschlagen: {e}")
+
+    async def _beat_while_finishing(self, task_id: str, worker_uid: str) -> None:
+        """Lebenszeichen fuer die Zeit nach dem Worker (Limb-Auftrag, Gate, Merge).
+
+        Dort schreibt kein Worker mehr Heartbeats; der Reaper hielte den Lauf sonst fuer tot.
+        """
+        while True:
+            with contextlib.suppress(Exception):
+                await self.heartbeats.beat(task_id, self.config.heartbeat_ttl_s, worker_uid=worker_uid)
+            await asyncio.sleep(self.config.heartbeat_s)
+
+    async def _save_unfinished_work(self, work_dir: Path, run_id: str) -> bool:
+        """Committet den Zwischenstand eines abgebrochenen Laufs auf seinen Branch."""
+        rc, _out, err = await self._git(work_dir, "add", "-A")
+        if rc == 0:
+            rc, _out, err = await self._git(
+                work_dir, "-c", "user.name=nio-kanban", "-c", "user.email=kanban@nio.invalid",
+                "commit", "--no-verify", "--allow-empty", "-m", f"Zwischenstand Kanban Run {run_id} (unvollstaendig)",
+            )
+        if rc != 0:
+            self.log.warning(f"Zwischenstand von {run_id} nicht gesichert: {err.strip()}")
+        return rc == 0
+
+    async def _rejected_branch(self, repo: str, run_id: str) -> str:
+        """Freier Name fuer behaltene Arbeit; ein wieder freigegebener Task nutzt dieselbe Run-ID."""
+        name = f"kanban/rejected/{run_id}"
+        rc, _out, _err = await self._git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}")
+        return f"{name}-{datetime.now(UTC):%Y%m%dT%H%M%S}" if rc == 0 else name
+
     async def _run_worker(self, task: KanbanTask, worker: Worker) -> None:
         run_id = f"{task.id}-a{task.attempts}"
         run_dir = self.config.workspace_dir / "runs" / run_id
@@ -241,6 +283,9 @@ class Dispatcher:
         branch = f"kanban/{run_id}"
         worktree_created = False
         base_branch: str | None = None
+        kept_as = ""  # Branchname der behaltenen Arbeit
+        keep_worktree = False  # nur wenn sich ein Zwischenstand nicht committen liess
+        helpers: list[asyncio.Task[None]] = []
         keep_branch = False  # nicht gemergte, aber abgeschlossene Arbeit bleibt zur Analyse erhalten
 
         try:
@@ -287,7 +332,8 @@ class Dispatcher:
 
             # Tokens
             token = secrets.token_urlsafe(32)
-            await self.tokens.put(token, {"task_id": task.id, "worker_uid": worker.uid}, self.config.task_deadline_s + 60)
+            await self.tokens.put(token, {"task_id": task.id, "worker_uid": worker.uid}, self._lease_s())
+            helpers.append(asyncio.create_task(self._keep_alive(task.id, worker.uid, token)))
 
             secrets_env = {"NIO_KANBAN_TASK_TOKEN": token}
             source = secret_environment()
@@ -319,10 +365,11 @@ class Dispatcher:
                 env={}, # Not requested
                 secrets=secrets_env,
                 image=self.config.image,
-                deadline_s=self.config.task_deadline_s
+                deadline_s=self.config.run_limit_s
             )
 
             result = await self.sandbox.run(spec, on_heartbeat=hb_callback)
+            helpers.append(asyncio.create_task(self._beat_while_finishing(task.id, worker.uid)))
             outcome = await sync_back(
                 store=self.store,
                 vault=self.vault,
@@ -337,13 +384,30 @@ class Dispatcher:
 
             if curr_task and curr_task.status == TaskStatus.IN_PROGRESS:
                 decision = GateDecision("merged")
+                # Safety-Netz statt Frist: ein Neustart liefe in dieselbe Uhr -> Mensch entscheidet (Protokoll 3.2).
+                net_hit = result.timed_out and self.config.task_deadline_s is None
+                if result.timed_out and worktree_created:
+                    keep_branch = await self._save_unfinished_work(work_dir, run_id)
+                    keep_worktree = not keep_branch
                 if outcome.status == "completed" and worktree_created and task.workspace_repo:
                     decision = await self._gate_and_merge(
                         repo=task.workspace_repo, work_dir=work_dir, branch=branch, base_branch=base_branch,
                         run_id=run_id, task_id=task.id,
                     )
                     keep_branch = decision.kind != "merged"
-                if outcome.status == "completed" and decision.kind == "parked":
+                if net_hit:
+                    where = ""
+                    if worktree_created:
+                        if keep_branch:
+                            kept_as = await self._rejected_branch(str(task.workspace_repo), run_id)
+                        where = f" Zwischenstand: {kept_as or work_dir}."
+                    await self.service.block(
+                        task.id,
+                        f"Safety-Netz nach {self.config.safety_net_s:g}s (kein Aufgabenlimit).{where} "
+                        "Task zerlegen oder NIO_KANBAN_SAFETY_NET_S anheben (0 = aus).",
+                        actor="system",
+                    )
+                elif outcome.status == "completed" and decision.kind == "parked":
                     # Umgebung/Policy: ein Retry wuerde nur Versuche verbrennen -> Mensch muss ran.
                     await self.service.block(task.id, f"sandbox gate parked: {decision.reason}", actor="system")
                 elif outcome.status == "completed" and decision.kind == "rejected":
@@ -373,6 +437,9 @@ class Dispatcher:
             self.log.exception(f"Error in _run_worker for {task.id}: {e}")
             await self.breaker.record_failure(task.id, worker.uid, f"Internal error: {e}")
         finally:
+            for helper in helpers:
+                helper.cancel()
+            await asyncio.gather(*helpers, return_exceptions=True)
             if token is not None:
                 await self.tokens.revoke(token)
             await self.heartbeats.clear(task.id)
@@ -385,8 +452,8 @@ class Dispatcher:
                 await self.store.cas_worker(worker.uid, WorkerStatus.BUSY, {"status": WorkerStatus.IDLE})
 
             # Erst nach Gate/Merge aufraeumen. ``git -C <repo>``: der Dispatcher-cwd ist nicht das Ziel-Repo.
-            if worktree_created and task.workspace_repo:
-                branch_step = (["branch", "-m", branch, f"kanban/rejected/{run_id}"] if keep_branch
+            if worktree_created and task.workspace_repo and not keep_worktree:
+                branch_step = (["branch", "-m", branch, kept_as or await self._rejected_branch(task.workspace_repo, run_id)] if keep_branch
                                else ["branch", "-D", branch])
                 for argv in (["worktree", "remove", "--force", str(work_dir)], branch_step):
                     try:
@@ -420,9 +487,12 @@ class Dispatcher:
         if not script.is_file():
             return GateDecision("parked", f"sandbox gate missing: {script}")
         proc: asyncio.subprocess.Process | None = None
+        # Das Gate hat ein eigenes Budget (Standard 110 s); es muss knapp vor dem Dispatcher enden.
+        budget_s = max(1.0, self.config.gate_timeout_s - 10.0)
         try:
             proc = await asyncio.create_subprocess_exec(
                 sys.executable, str(script), "--worktree", str(work_dir), "--run-id", run_id, "--live-repo", live_repo,
+                "--timeout", f"{budget_s:g}",
                 stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             )
             out, err = await asyncio.wait_for(proc.communicate(), timeout=self.config.gate_timeout_s)

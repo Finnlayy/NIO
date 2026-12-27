@@ -43,7 +43,7 @@ class SandboxSpec:
     env: dict[str, str]
     secrets: dict[str, str]
     image: str
-    deadline_s: float
+    deadline_s: float | None  # None = unbegrenzt
 
 
 @dataclass(frozen=True)
@@ -118,7 +118,7 @@ class _ProcessSandbox:
 
         last_mtime = 0.0
         start_time = asyncio.get_running_loop().time()
-        deadline = start_time + spec.deadline_s
+        deadline = None if spec.deadline_s is None else start_time + spec.deadline_s
 
         timed_out = False
 
@@ -132,7 +132,7 @@ class _ProcessSandbox:
 
                 # Deadline ueberschritten?
                 now = asyncio.get_running_loop().time()
-                if now > deadline:
+                if deadline is not None and now > deadline:
                     timed_out = True
                     await self.cancel(run_id)
                     break

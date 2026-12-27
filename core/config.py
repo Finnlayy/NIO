@@ -78,6 +78,8 @@ DEFAULT_RUNTIME_DIR = "runtime"
 DEFAULT_WORKSPACE_DIR = "workspace"
 DEFAULT_PROTOCOL_DIR = "protocol"
 
+#: Nur fuer kurze Kontroll-Jobs und unvollstaendig geschaerfte Deadline-Timer.
+#: Auftraege ohne Vorgabe laufen unlimited (Protokoll 1.2, Abschnitt 3.1).
 DEFAULT_DEADLINE_S = 60.0
 DEFAULT_SOFT_DEADLINE_S = 45.0
 DEFAULT_GRACE_S = 5.0
@@ -152,11 +154,11 @@ class TimerDefaults:
     """Vorgaben fuer den Timer, der vor jedem Auftrag scharf geschaltet wird.
 
     ``deadline_s = None`` bedeutet: Es wird **kein** Limit vorgegeben, die Zeit
-    wird getrackt (``mode="unlimited"``, Protokoll 1.2).
+    wird getrackt (``mode="unlimited"``, Protokoll 1.2). Das ist der Default.
     """
 
-    deadline_s: float | None = DEFAULT_DEADLINE_S
-    soft_deadline_s: float | None = DEFAULT_SOFT_DEADLINE_S
+    deadline_s: float | None = None
+    soft_deadline_s: float | None = None
     grace_s: float = DEFAULT_GRACE_S
     safety_net_s: float | None = DEFAULT_SAFETY_NET_S
     tick_s: float = DEFAULT_TICK_S
@@ -177,15 +179,15 @@ class TimerDefaults:
     @classmethod
     def from_dict(cls, data: Any) -> TimerDefaults:
         body = dict(data) if isinstance(data, dict) else {}
-        raw_deadline = body.get("deadline_s", DEFAULT_DEADLINE_S)
+        raw_deadline = body.get("deadline_s")
         raw_soft = body.get("soft_deadline_s", DEFAULT_SOFT_DEADLINE_S)
         grace = float(body.get("grace_s", DEFAULT_GRACE_S))
         raw_net = body.get("safety_net_s", DEFAULT_SAFETY_NET_S)
         tick = float(body.get("tick_s", DEFAULT_TICK_S))
 
         if raw_deadline is None:
-            # Unlimited: keine Fristen, nur Tracking + optionales Safety-Net
-            net = None if raw_net is None else float(raw_net)
+            # Unlimited: keine Fristen, nur Tracking + optionales Safety-Net (0/null = keins)
+            net = float(raw_net) if raw_net else None
             if net is not None and net < 1.0:
                 raise ValueError("timer.safety_net_s muss >= 1.0 sein (0/null = wirklich unbegrenzt)")
             return cls(deadline_s=None, soft_deadline_s=None, grace_s=max(0.0, grace), safety_net_s=net, tick_s=max(0.05, tick))

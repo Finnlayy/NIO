@@ -168,6 +168,22 @@ class TestKanbanSandbox(unittest.TestCase):
         self.assertIn(f"{repo_a / '.git'}:{repo_a / '.git'}", mounts_cross)
         self.assertNotIn(f"{self.config.repo_root / '.git'}:{self.config.repo_root / '.git'}", mounts_cross)
 
+    def test_zeit_eines_tasks_ist_ohne_vorgabe_nicht_begrenzt(self) -> None:
+        cfg = KanbanConfig.from_env({})
+        self.assertIsNone(cfg.task_deadline_s)
+        self.assertEqual(cfg.run_limit_s, 3600.0)  # nur Zombie-Schutz
+        self.assertIsNone(KanbanConfig.from_env({"NIO_KANBAN_SAFETY_NET_S": "0"}).run_limit_s)
+        self.assertEqual(KanbanConfig.from_env({"NIO_KANBAN_TASK_DEADLINE_S": "7"}).run_limit_s, 7.0)
+
+    def test_subprocess_noop_ohne_limit(self) -> None:
+        self._write_soul("noop")
+
+        async def noop() -> None:
+            return None
+
+        result = asyncio.run(build_sandbox(self.config).run(replace(self.spec, deadline_s=None), on_heartbeat=noop))
+        self.assertEqual((result.exit_code, result.timed_out), (0, False))
+
     def test_subprocess_noop(self) -> None:
         self._write_soul("noop")
         runner = build_sandbox(self.config)

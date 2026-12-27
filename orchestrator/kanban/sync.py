@@ -89,15 +89,10 @@ async def sync_back(
         ops = Operations.load(cfg.protocol_dir / "operations.json")
         pol = Policy(cfg, ops)
         orch = Orchestrator(cfg)
-        try:
-            success, l_reason, l_payload = await asyncio.wait_for(
-                asyncio.to_thread(
-                    run_limb_request, limb_req, ops, pol, orch, task.id, worker.soul_md
-                ),
-                timeout=120.0
-            )
-        except TimeoutError:
-            success, l_reason, l_payload = False, "limb request timed out", None
+        # Kein eigenes Zeitlimit: der Limb laeuft unlimited, das Safety-Netz des Kerns beendet Zombies.
+        success, l_reason, l_payload = await asyncio.to_thread(
+            run_limb_request, limb_req, ops, pol, orch, task.id, worker.soul_md
+        )
         status = "completed" if success else "failed"
         reason = l_reason
         result_payload = l_payload
