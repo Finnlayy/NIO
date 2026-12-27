@@ -44,6 +44,23 @@ from .errors import (
     ToolNotFound,
     ToolTimeout,
 )
+from .manas import (
+    VOICE_APPROVAL_RE,
+    BlastRadius,
+    CapabilityOption,
+    CreatedAccessorySpec,
+    KernelId,
+    ManasExecutionReport,
+    PrimordialRole,
+    PrimordialStep,
+    ProblemAnalysis,
+    ResolutionDecision,
+    StepStatus,
+    analyse_problem_deterministic,
+    classify_blast_radius,
+    is_voice_approval_attempt,
+    tokenize_objective,
+)
 from .mcp_nodes import (
     MCP_CLIENT_NAME,
     MCP_PROTOCOL_VERSION,
@@ -133,6 +150,8 @@ async def build_ciel_layer(
     top_k: int = JIT_TOP_K,
     max_turns: int = 6,
     mcp_config: str | Path | None = None,
+    operation_schemas: dict[str, dict[str, Any]] | None = None,
+    limb_executor: Any | None = None,
 ) -> CielLayer:
     """Baut und verdrahtet die komplette Ciel-Schicht (async, ein Aufruf).
 
@@ -166,11 +185,17 @@ async def build_ciel_layer(
         else:
             await wrapper.ainit()
     if limb_registry is not None:
-        limb_mirror = ColdStorageRegistry.from_limb_registry(limb_registry, embedder=active_embedder, event_bus=event_bus)
+        limb_mirror = ColdStorageRegistry.from_limb_registry(
+            limb_registry,
+            embedder=active_embedder,
+            event_bus=event_bus,
+            operation_schemas=operation_schemas,
+            limb_executor=limb_executor,
+        )
         for name in limb_mirror.names():
             record = limb_mirror.require(name)
             if name not in registry:
-                registry.register(record, origin="limb", persist=False)
+                registry.register(record, handler=limb_mirror.get_handler(name), origin="limb", persist=False)
         if registry.cache_path is not None:
             registry.save_cache(registry.cache_path)
     mcp_registrations: list[MCPNodeRegistration] = []
@@ -219,10 +244,13 @@ __all__ = [
     "REQUEST_ADDITIONAL_SKILL_SCHEMA",
     "SANDBOX_SYSTEM_PROMPT",
     "SYNTHESIS_THRESHOLD",
+    "VOICE_APPROVAL_RE",
     "AgentResult",
     "AssistantMessage",
     "AutoEmbeddingProvider",
     "BaseModel",
+    "BlastRadius",
+    "CapabilityOption",
     "CielConfigError",
     "CielError",
     "CielFastMCPWrapper",
@@ -232,10 +260,12 @@ __all__ = [
     "CielLayer",
     "CielTelemetryPublisher",
     "ColdStorageRegistry",
+    "CreatedAccessorySpec",
     "EmbeddingProvider",
     "EventBusGraphSubscriber",
     "GateDecision",
     "HashEmbeddingProvider",
+    "KernelId",
     "LLMClient",
     "MCPNodeClient",
     "MCPNodeConfig",
@@ -246,17 +276,23 @@ __all__ = [
     "MCPTransportError",
     "MacroSkillSynthesizer",
     "MacroSynthesis",
+    "ManasExecutionReport",
     "NCMGate",
     "NoOpLLMClient",
     "OnnxEmbeddingProvider",
     "OpenAICompatLLMClient",
+    "PrimordialRole",
+    "PrimordialStep",
+    "ProblemAnalysis",
     "RegistryFunctionExecutor",
+    "ResolutionDecision",
     "RoutingMode",
     "SSEMCPTransport",
     "SandboxAgent",
     "ScoredTool",
     "ScriptedLLMClient",
     "StdioMCPTransport",
+    "StepStatus",
     "ToolCall",
     "ToolExecutor",
     "ToolNotExecutable",
@@ -265,12 +301,15 @@ __all__ = [
     "ToolSchema",
     "ToolTimeout",
     "UDSDatagramSubscriber",
+    "analyse_problem_deterministic",
     "build_ciel_layer",
+    "classify_blast_radius",
     "cluster_for",
     "cold_state_sync_event",
     "cosine_similarity",
     "estimate_tokens",
     "expand_env_vars",
+    "is_voice_approval_attempt",
     "jit_reload_event",
     "load_and_register_mcp_nodes",
     "load_mcp_config",
@@ -279,4 +318,5 @@ __all__ = [
     "register_mcp_node",
     "routing_event",
     "run_handler",
+    "tokenize_objective",
 ]

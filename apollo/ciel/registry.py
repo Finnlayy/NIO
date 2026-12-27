@@ -549,11 +549,20 @@ class ColdStorageRegistry:
         cache_path: str | Path | None = None,
         event_bus: Any | None = None,
         telemetry: CielTelemetryPublisher | None = None,
+        operation_schemas: Mapping[str, Mapping[str, Any]] | None = None,
+        limb_executor: Callable[[str, str, Mapping[str, Any]], Any] | None = None,
     ) -> ColdStorageRegistry:
-        """Spiegelt NEU-Limb-Operations als Cold-Storage-Tools (Brücke, lesend).
+        """Spiegelt NEU-Limb-Operations als Cold-Storage-Tools (Brücke).
 
         Nutzt nur öffentliche Accessoren (``active()``/``names()``/``get()``);
         das übergebene ``LimbRegistry`` wird nicht verändert.
+
+        Wird ``limb_executor(limb_name, operation, arguments)`` injiziert,
+        erhält jede Operation eines **aktiven** Limbs einen echten ausführbaren
+        Handler (Brücke Ciel → Orchestrator → Limb). Ohne ``limb_executor``
+        bleibt das Spiegeln wie bisher rein lesend (schema-only).
+        ``operation_schemas`` ergänzt optional die normativen Parameter-,
+        Risiko- und Elevations-Metadaten (z. B. aus ``protocol/operations.json``).
         """
         registry = cls(embedder=embedder, cache_path=cache_path, event_bus=event_bus, telemetry=telemetry)
         specs: list[Any] = []
@@ -567,28 +576,98 @@ class ColdStorageRegistry:
                 specs = [spec for name in limb_registry.names() if (spec := limb_registry.get(name)) is not None]
             except Exception:
                 specs = []
+        schemas_map = operation_schemas or {}
         mirrored = 0
         for spec in specs:
-            limb_name = getattr(spec, "name", "?")
+            limb_name = str(getattr(spec, "name", "?"))
+            limb_status = str(getattr(spec, "status", "active"))
+            is_usable = bool(getattr(spec, "usable", limb_status == "active"))
             operations = getattr(spec, "operations", ()) or ()
             description = getattr(spec, "description", "") or ""
             for operation in operations:
+                op_name = str(operation)
+                op_spec = dict(schemas_map.get(op_name, {}) or {})
+                op_desc = str(op_spec.get("description") or description).strip()
+                risk = str(op_spec.get("risk") or "none")
+                requires_elevation = str(op_spec.get("requires_elevation") or "none")
+                params_schema = _operation_params_to_json_schema(op_spec.get("params"))
+                required_keys = list(params_schema.get("required") or [])
+                is_deterministic = risk in {"none", "read"} and requires_elevation == "none"
+
+                handler: ToolHandler | None = None
+                if limb_executor is not None and is_usable:
+                    def _make_limb_handler(
+                        _limb: str,
+                        _op: str,
+                        _exec: Callable[[str, str, Mapping[str, Any]], Any],
+                    ) -> ToolHandler:
+                        async def _invoke(arguments: dict[str, Any]) -> Any:
+                            result = _exec(_limb, _op, dict(arguments or {}))
+                            if inspect.isawaitable(result):
+                                return await result
+                            return result
+
+                        return _invoke
+
+                    handler = _make_limb_handler(limb_name, op_name, limb_executor)
+
                 registry.register(
                     {
-                        "name": f"{limb_name}.{operation}",
-                        "description": f"[{limb_name}] {operation} — {description}".strip(),
-                        "parameters": {"type": "object", "properties": {}},
-                        "meta": {"limb": limb_name, "operation": str(operation)},
+                        "name": f"{limb_name}.{op_name}",
+                        "description": f"[{limb_name}] {op_name} — {op_desc}".strip(),
+                        "parameters": params_schema,
+                        "required_state_keys": required_keys,
+                        "is_deterministic": is_deterministic,
+                        "meta": {
+                            "limb": limb_name,
+                            "operation": op_name,
+                            "status": limb_status,
+                            "risk": risk,
+                            "requires_elevation": requires_elevation,
+                        },
                     },
+                    handler=handler,
                     origin="limb",
                     persist=False,
                 )
                 mirrored += 1
         if registry.cache_path is not None:
             registry.save_cache(registry.cache_path)
-        emit(event_bus, "ciel.registry.snapshot", {"tools": mirrored, "origin": "limb"})
+        emit(event_bus, "ciel.registry.snapshot", {"tools": mirrored, "origin": "limb", "executable": limb_executor is not None})
         registry.publish_cold_state_sync()
         return registry
+
+
+def _operation_params_to_json_schema(raw_params: Any) -> dict[str, Any]:
+    """Wandelt die lesbare Parameter-Deklaration aus operations.json in JSON-Schema um."""
+    if not isinstance(raw_params, Mapping):
+        return {"type": "object", "properties": {}}
+    if raw_params.get("type") == "object" and isinstance(raw_params.get("properties"), Mapping):
+        return dict(raw_params)
+    properties: dict[str, Any] = {}
+    required: list[str] = []
+    for key, declaration in raw_params.items():
+        text = str(declaration or "")
+        lower = text.lower()
+        if lower.startswith(("int", "integer")):
+            prop_type = "integer"
+        elif lower.startswith(("number", "float")):
+            prop_type = "number"
+        elif lower.startswith("bool"):
+            prop_type = "boolean"
+        elif lower.startswith("[") or lower.startswith("array"):
+            prop_type = "array"
+        elif lower.startswith("objekt") or lower.startswith("object"):
+            prop_type = "object"
+        else:
+            prop_type = "string"
+        properties[str(key)] = {"type": prop_type, "description": text}
+        if "pflicht" in lower or "required" in lower:
+            required.append(str(key))
+    schema: dict[str, Any] = {"type": "object", "properties": properties}
+    if required:
+        schema["required"] = required
+    return schema
 
 
 def _extract_fastmcp_tools(server: Any) -> list[Any]:
