@@ -24,15 +24,15 @@ export function FilterBar({
             aria-pressed={active}
             aria-label={`Filter by ${filter.label}`}
             onClick={() => onFilter(filter.id)}
-            className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium border transition-colors ${
+            className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
               active
                 ? "bg-white/[0.08] text-white border-white/15"
                 : "text-slate-400 border-transparent hover:text-slate-200 hover:bg-white/[0.04]"
             }`}
           >
             <span
-              className="w-1.5 h-1.5 rounded-full"
-              style={{ background: active ? color.line : "rgba(148,163,184,0.4)" }}
+              className={`w-1.5 h-1.5 rounded-full ${active ? "" : "bg-slate-400/40"}`}
+              style={active ? { background: color.line } : undefined}
             />
             {filter.icon} {filter.label}
           </button>

@@ -50,6 +50,7 @@ class KanbanApiTest(unittest.IsolatedAsyncioTestCase):
             workspace_dir=self.root / "workspace",
             vault_dir=self.root / "vault",
             api_token=self.api_token,
+            apollo_token="apollo456",
             stop_file=self.root / "runtime" / "STOP",
         )
         self.runtime = await build_runtime(self.config)
@@ -88,6 +89,47 @@ class KanbanApiTest(unittest.IsolatedAsyncioTestCase):
             out_fields = set(out_model.model_fields.keys())
             source_fields = set(getattr(source_model, "model_fields", None) or source_model.__dataclass_fields__.keys())
             self.assertEqual(out_fields, source_fields, f"Mismatch in {out_model.__name__} vs {source_model.__name__}")
+
+    def test_task_create_is_idempotent(self) -> None:
+        headers = {"Authorization": f"Bearer {self.api_token}"}
+        body = {"board_id": self.board.id, "title": "Sprachbefehl", "idempotency_key": "voice-0001"}
+        first = self.client.post("/api/v1/kanban/tasks", json=body, headers=headers)
+        again = self.client.post("/api/v1/kanban/tasks", json=body, headers=headers)
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(again.status_code, 200)
+        self.assertEqual(first.json()["id"], again.json()["id"])
+        listed = self.client.get(f"/api/v1/kanban/tasks?board_id={self.board.id}", headers=headers).json()
+        self.assertEqual(len(listed), 1)
+        other = self.client.post("/api/v1/kanban/tasks", json={**body, "title": "Anderer"}, headers=headers)
+        self.assertEqual(other.status_code, 409)
+        bad = self.client.post("/api/v1/kanban/tasks", json={**body, "idempotency_key": "x"}, headers=headers)
+        self.assertEqual(bad.status_code, 422)
+
+    def test_apollo_token_only_reaches_ui_routes(self) -> None:
+        """Apollos Token deckt nur die UI-Routen ab, nie Code-Ausfuehrung oder Audit."""
+        apollo = {"Authorization": "Bearer apollo456"}
+        operator = {"Authorization": f"Bearer {self.api_token}"}
+        allowed = [
+            ("get", "/api/v1/kanban/boards"),
+            ("get", "/api/v1/kanban/tasks"),
+            ("get", "/api/v1/workers"),
+            ("post", "/api/v1/kanban/stop"),
+            ("delete", "/api/v1/kanban/stop"),
+        ]
+        for method, path in allowed:
+            self.assertEqual(getattr(self.client, method)(path, headers=apollo).status_code, 200, path)
+        denied = [
+            ("get", "/api/v1/audit"),
+            ("get", "/api/v1/audit/verify"),
+            ("get", "/api/v1/rust-limbs"),
+            ("post", "/api/v1/rust-limbs/x/invoke"),
+            ("post", "/api/v1/workers/x/spawn"),
+            ("post", "/api/v1/kanban/tasks/x/transition"),
+            ("get", "/api/v1/kanban/tasks/x"),
+        ]
+        for method, path in denied:
+            self.assertEqual(self.client.request(method.upper(), path, headers=apollo).status_code, 401, path)
+        self.assertEqual(self.client.get("/api/v1/audit", headers=operator).status_code, 200)
 
     def test_auth_missing(self) -> None:
         resp = self.client.get("/api/v1/kanban/boards")

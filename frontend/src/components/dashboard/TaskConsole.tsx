@@ -67,9 +67,13 @@ export function TaskConsole({
       </label>
 
       <button
-        onClick={onRun}
-        disabled={isRunning || !taskText.trim()}
-        title={!taskText.trim() ? "Enter a task description to dispatch" : undefined}
+        onClick={() => {
+          if (!isRunning && taskText.trim()) {
+            onRun();
+          }
+        }}
+        aria-disabled={isRunning || !taskText.trim()}
+        title={isRunning ? "Task is currently running" : !taskText.trim() ? "Please enter a task description first" : undefined}
         className="primary-button w-full mt-3 flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60"
       >
         {isRunning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}

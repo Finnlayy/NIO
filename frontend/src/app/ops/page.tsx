@@ -1,36 +1,21 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { MainWindowLink } from "@/components/MainWindowLink";
 import { BrainCircuit, Download, Library, Radio, Zap } from "lucide-react";
 import { GridCanvas } from "@/ops/GridCanvas";
 import { GalleryDrawer } from "@/ops/GalleryDrawer";
 import { McpConsole } from "@/ops/McpConsole";
-import { emitMcp, useGridStore } from "@/ops/store";
+import { useGridStore } from "@/ops/store";
+import { startLayout } from "@/ops/layout";
 import { useDataSourceStatus } from "@/ops/hooks/useMarketData";
 import { isTypingTarget, opsHotkey } from "@/ops/hotkeys";
-import { widgetTemplates } from "@/ops/widgetRegistry";
-
-/* Boot layout the Master Twin hydrates on session start */
-const BOOT_LAYOUT: Array<{ key: string; span?: 2 | 3 | 4 | 6; title?: string }> = [
-  { key: "market-breadth-radar", span: 6 },
-  { key: "technical-signal-gauge", span: 2 },
-  { key: "custom-dynamic-table", span: 2 },
-  { key: "quantum-envelope-chart", span: 2 },
-  { key: "gpm-incubation-arena", span: 3 },
-  { key: "orderflow-cvd-heatmap", span: 3 },
-  { key: "vault-earn-arbitrage", span: 3 },
-  { key: "macro-catalyst-timeline", span: 3 },
-  { key: "limb-mindmap-node", span: 3 },
-  { key: "composite-score-ranking", span: 6 },
-];
 
 export default function OpsGridPage() {
   const setGalleryOpen = useGridStore((s) => s.setGalleryOpen);
   const setConsoleOpen = useGridStore((s) => s.setConsoleOpen);
   const consoleOpen = useGridStore((s) => s.consoleOpen);
   const dataSource = useDataSourceStatus();
-  const booted = useRef(false);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -60,27 +45,7 @@ export default function OpsGridPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  useEffect(() => {
-    if (booted.current) return;
-    booted.current = true;
-
-    // Master Twin boot: hydrate the default monitoring layout as a sequence
-    // of MCP events so each widget spring-inserts into the auto-layout grid.
-    let delay = 0;
-    for (const entry of BOOT_LAYOUT) {
-      const tpl = widgetTemplates.find((t) => t.key === entry.key);
-      if (!tpl) continue;
-      setTimeout(() => {
-        emitMcp("ui/hydrate_widget_template", "master-twin/boot", {
-          templateKey: entry.key,
-          title: entry.title ?? (tpl.defaultSymbol ? `${tpl.title} · ${tpl.defaultSymbol}` : tpl.title),
-          symbol: tpl.defaultSymbol,
-          span: entry.span ?? tpl.defaultSpan,
-        });
-      }, delay);
-      delay += 180;
-    }
-  }, []);
+  useEffect(() => startLayout(), []);
 
   function exportLayout() {
     const widgets = useGridStore.getState().widgets;
@@ -156,6 +121,7 @@ export default function OpsGridPage() {
           >
             <Radio className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">MCP Bus <kbd className="ml-1 opacity-50 font-sans">Ctrl/⌘K</kbd></span>
+            <span className="sr-only sm:hidden">MCP Bus</span>
           </button>
           <button
             onClick={exportLayout}
@@ -163,6 +129,7 @@ export default function OpsGridPage() {
           >
             <Download className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Export</span>
+            <span className="sr-only sm:hidden">Export</span>
           </button>
           <button
             onClick={() => setGalleryOpen(true)}
