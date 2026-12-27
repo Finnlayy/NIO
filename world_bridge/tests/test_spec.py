@@ -1,6 +1,8 @@
-from world_bridge.spec import load_spec, validate_spec
-from world_bridge.events import EVENT_TYPES, CityEvent, SeqGen
 import pytest
+
+from world_bridge.events import EVENT_TYPES, CityEvent, SeqGen
+from world_bridge.spec import load_spec, validate_spec
+
 
 def test_spec_valid():
     assert validate_spec(load_spec()) == []

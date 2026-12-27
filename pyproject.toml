@@ -113,6 +113,11 @@ ignore_missing_imports = true
 module = ["telethon", "telethon.*"]
 ignore_missing_imports = true
 
+# numpy ist optional (onnx-Embedding). CI installiert es fuer mypy nicht.
+[[tool.mypy.overrides]]
+module = ["numpy", "numpy.*"]
+ignore_missing_imports = true
+
 # Transitiv ueber fastapi/pydantic erreichbare GUI-Stubs (PIL.ImageQt -> PyQt6) sind
 # nicht unser Code und unter neueren Pythons syntaktisch kaputt: nicht verfolgen.
 [[tool.mypy.overrides]]

@@ -611,7 +611,10 @@ def build_app(runtime: KanbanRuntime) -> FastAPI:
                 },
             )
         )
-        return updated.model_dump(mode="json")
+        dumped = updated.model_dump(mode="json")
+        if not isinstance(dumped, dict):
+            raise HTTPException(status_code=500, detail="Approval-Antwort ist kein Objekt")
+        return dumped
 
     app.include_router(router)
     app.include_router(runtime_router)

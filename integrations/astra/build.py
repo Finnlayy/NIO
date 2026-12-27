@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Generate ten independent portable Agent Plugins (skills-only first release)."""
 from __future__ import annotations
+
 import json
 from pathlib import Path
 
@@ -11,7 +12,7 @@ PLUGINS = {
  'viral-engine': ('Viral Content Engine', 'Entwickle überprüfbare Kurzvideo-Themen und einen plattformgerechten Redaktionsplan.', 'Ermittle Zielgruppe und Themen; belege Trends nur mit recherchierten Daten; entwickle Hook, Nutzen, CTA; priorisiere nach Produktionsaufwand und Erkenntniswert; veröffentliche nicht automatisch.', '7-Tage-Plan, Hooks, A/B-Varianten'),
  'deep-research': ('Deep Research Analyst', 'Erstelle belegbare Recherche mit Quellenbewertung und Gegenprüfung.', 'Formuliere Forschungsfrage; sammle Primärquellen; trenne Befund von Vermutung; führe Gegenprobe und Konfidenzeinschätzung durch; nenne Wissenslücken.', 'Quellenmatrix, Claim-Check, Research-Brief'),
  'lead-generation': ('Lead-Gen & Outreach', 'Recherchiere passende Geschäftskunden und bereite manuell freizugebende Kontakttexte vor.', 'Definiere Zielkunde; prüfe öffentlich verfügbare geschäftliche Informationen und Rechtsgrundlage; erstelle personalisierte Entwürfe; keine Kontaktanreicherung privater Daten, kein automatisierter Versand.', 'Lead-Kriterien, Entwürfe, Compliance-Check'),
- 'youtube-studio': ('Faceless YouTube Studio', 'Plane Shorts und lange Videos samt CapCut-Übergabepaket.', 'Prüfe Thema und Fakten; erstelle Skript mit Timecodes, Shotlist, Voiceover-Text, Untertitelgerüst und Thumbnail-Brief; kläre Rechte und KI-Kennzeichnung; nicht automatisch publizieren.', '30–60s Short, 10–15min Video, CapCut-Shotlist, Cheat-Sheet'),
+ 'youtube-studio': ('Faceless YouTube Studio', 'Plane Shorts und lange Videos samt CapCut-Übergabepaket.', 'Prüfe Thema und Fakten; erstelle Skript mit Timecodes, Shotlist, Voiceover-Text, Untertitelgerüst und Thumbnail-Brief; kläre Rechte und KI-Kennzeichnung; nicht automatisch publizieren.', '30-60s Short, 10-15min Video, CapCut-Shotlist, Cheat-Sheet'),
  'saas-builder': ('Micro-SaaS Builder', 'Definiere und teste kleine SaaS-Produkte mit kontrollierter Freigabe.', 'Formuliere Problem und Akzeptanzkriterien; skizziere minimales MVP; entscheide Datenhaltung/Datenschutz; erstelle Tests und Deployment-Check; kein Produktivdeploy ohne Zustimmung.', 'MVP-Spezifikation, Tests, Launch-Check'),
  'product-hunter': ('E-com Product Hunter', 'Vergleiche Produkte und realistische E-Commerce-Stückmargen.', 'Ermittle Nachfrage und Konkurrenz mit Quellen; erfasse Beschaffung, Versand, Retouren, Gebühren und Werbung; kalkuliere Sensitivität; keine erfundenen Lieferantenpreise.', 'Produkt-Shortlist, Deckungsbeitragsrechnung, Risiken'),
  'automation-agency': ('AI Automation Agency', 'Plane kleine Geschäftsautomatisierungen mit messbarem Nutzen.', 'Beschreibe Istprozess, Eingaben, Datenschutz und Freigaben; erstelle prüfbaren Sollprozess mit manuellem Fallback; messe Zeitersparnis und Fehlerquote; keine fremden Konten ohne Berechtigung verändern.', 'Prozesskarte, Pilot-Checkliste, ROI-Annahmen'),

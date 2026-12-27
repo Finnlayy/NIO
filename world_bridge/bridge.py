@@ -6,18 +6,21 @@ Broadcast-Design: je Welt EIN Publisher-Task (pollt Adapter + MCP-Inbox, batcht,
 faechert an alle WS-Verbindungs-Queues aus). Jede Verbindung liest seine eigene Queue
 -> zuverlaessige Broadcast-Zustellung, einheitliche monotone seq je Welt aus dem Store."""
 from __future__ import annotations
+
 import asyncio
 import os
 import time
-from typing import Any, AsyncIterator
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Depends
+from collections.abc import AsyncIterator
+
+from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
 from .adapters import WorldAdapter
-from .state import StateStore
 from .batch import WorldBatcher
-from .router import CommandRouter, CommandError
-from .mcp_tools import MCPToolServer
 from .events import CityEvent
+from .mcp_tools import MCPToolServer
+from .router import CommandError, CommandRouter
+from .state import StateStore
 
 
 class Bridge:
@@ -35,6 +38,7 @@ class Bridge:
         self._mcp_inbox: dict[str, asyncio.Queue] = {w: asyncio.Queue() for w in adapters}
         self._batchers: dict[str, WorldBatcher] = {w: WorldBatcher() for w in adapters}
         self._pub_started = False
+        self._pub_tasks: set[asyncio.Task[None]] = set()
 
     def _on_mcp_event(self, ev: CityEvent) -> None:
         # MCP-Events sind bereits ueber StateStore.seq sequenziert.
@@ -62,7 +66,9 @@ class Bridge:
     def _ensure_publishers(self) -> None:
         if not self._pub_started:
             for w in self.adapters:
-                asyncio.create_task(self._publisher(w))
+                task = asyncio.create_task(self._publisher(w))
+                self._pub_tasks.add(task)
+                task.add_done_callback(self._pub_tasks.discard)
             self._pub_started = True
 
     async def _snapshot_event(self, world_id: str) -> CityEvent:
@@ -88,7 +94,7 @@ class Bridge:
                 timeout = self.poll_s * 3 if iterations is None else 0.25
                 try:
                     msg = await asyncio.wait_for(q.get(), timeout=timeout)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     if iterations is not None:
                         n += 1
                     continue
@@ -105,7 +111,7 @@ class Bridge:
         app = FastAPI(title="NIO World-Bridge", version="1.0")
         bearer = HTTPBearer(auto_error=False)
 
-        def auth(cred: HTTPAuthorizationCredentials | None = Depends(bearer)) -> str:
+        def auth(cred: HTTPAuthorizationCredentials | None = Depends(bearer)) -> str:  # noqa: B008
             if not self.token:
                 raise HTTPException(503, "NIO_WORLD_TOKEN nicht gesetzt — fail-closed")
             if cred is None or cred.credentials != self.token:
@@ -121,7 +127,7 @@ class Bridge:
             try:
                 return await self.router.handle(body)
             except CommandError as e:
-                raise HTTPException(e.status, str(e))
+                raise HTTPException(e.status, str(e)) from e
 
         @app.post("/mcp")
         async def mcp(req: dict, actor: str = Depends(auth)) -> dict:

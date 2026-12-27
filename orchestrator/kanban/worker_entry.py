@@ -266,7 +266,8 @@ def _parse_opencode_events(stdout: str) -> tuple[int, list[str], list[dict[str, 
         if event.get("type") == "text" and isinstance(part.get("text"), str):
             texts.append(part["text"])
         elif event.get("type") == "tool_use":
-            state = part.get("state") if isinstance(part.get("state"), dict) else {}
+            raw_state = part.get("state")
+            state = raw_state if isinstance(raw_state, dict) else {}
             tools.append({"tool": str(part.get("tool", "")), "status": str(state.get("status", ""))})
     return events, texts, tools
 

@@ -3,7 +3,9 @@ fail-closed world_id; required_skills-Guard; workspace_repo-Allowlist je Welt;
 Gate-Welt-Pruefung ueber den Welt-Zustand (Store); promote nur shadow + Operator-Gate.
 Kein gemeinsamer Client-Pool. Gates: live=echte kanban-CIEL-Tickets, shadow=MCP-State."""
 from __future__ import annotations
+
 from typing import Any
+
 from .adapters import WorldAdapter
 from .state import StateStore
 

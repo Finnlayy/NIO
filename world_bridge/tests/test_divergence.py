@@ -1,7 +1,9 @@
 import pytest
+
 from world_bridge.adapters import WorldAdapter
 from world_bridge.divergence import compute_divergence
 from world_bridge.tests.test_adapters import FakeClient
+
 
 @pytest.mark.anyio
 async def test_divergence_event():

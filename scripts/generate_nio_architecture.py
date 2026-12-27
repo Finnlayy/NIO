@@ -13,12 +13,12 @@ LABEL = {"implemented": "IMPLEMENTIERT", "partial": "TEILWEISE", "specified": "S
 
 
 def n(i, label, sub, status, x, y, evidence, detail, kind="component"):
-    return dict(id=i, label=label, subtitle=sub, status=status, x=x, y=y,
-                evidence=evidence, detail=detail, kind=kind)
+    return {"id": i, "label": label, "subtitle": sub, "status": status, "x": x, "y": y,
+            "evidence": evidence, "detail": detail, "kind": kind}
 
 
 def e(source, target, label, status, evidence):
-    return dict(source=source, target=target, label=label, status=status, evidence=evidence)
+    return {"source": source, "target": target, "label": label, "status": status, "evidence": evidence}
 
 
 def model():
