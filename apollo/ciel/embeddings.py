@@ -156,7 +156,7 @@ class OnnxEmbeddingProvider:
         return f"onnx:{self._model_path.name}"
 
     def embed(self, text: str) -> list[float]:
-        import numpy as _np  # type: ignore[import-not-found]
+        import numpy as _np
 
         feeds = {k: _np.asarray(v) for k, v in dict(self._tokenizer(text)).items()}
         outputs = self._session.run(None, feeds)

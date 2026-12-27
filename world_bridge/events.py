@@ -1,7 +1,8 @@
 """City-Event-Modell der World-Bridge (T3/T5). D3: world_id immer dabei."""
 from __future__ import annotations
+
 import time
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 WORLD_IDS = ("live", "shadow")

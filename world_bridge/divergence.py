@@ -1,5 +1,6 @@
 """divergence_diff live-vs-shadow + Commit-Stand je Welt (U21)."""
 from __future__ import annotations
+
 from . import mapping as M
 from .adapters import WorldAdapter
 from .events import CityEvent

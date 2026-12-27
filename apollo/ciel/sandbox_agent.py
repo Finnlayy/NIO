@@ -456,12 +456,12 @@ class SandboxAgent:
             if run.session_id != session_id:
                 return AgentResult(path="system2_jit", errors=[f"APPROVAL_INVALID: kein wartender Lauf für Ticket {ticket_id}"])
             return await self._advance(run, first_ticket=ticket_id)
-        run = self._pending.pop(ticket_id, None)
-        if run is None or run.session_id != session_id:
-            if run is not None:
-                self._pending[ticket_id] = run
+        pending_run = self._pending.pop(ticket_id) if ticket_id in self._pending else None
+        if pending_run is None or pending_run.session_id != session_id:
+            if pending_run is not None:
+                self._pending[ticket_id] = pending_run
             return AgentResult(path="system2_jit", errors=[f"APPROVAL_INVALID: kein wartender Lauf für Ticket {ticket_id}"])
-        return await self._advance(run, first_ticket=ticket_id)
+        return await self._advance(pending_run, first_ticket=ticket_id)
 
     async def _advance(self, run: _RunState, *, first_ticket: str | None = None) -> AgentResult:
         """Registriert das Token der Session und setzt die Agentenschleife fort."""
@@ -992,7 +992,8 @@ async def _race_abort(awaitable: Awaitable[T], token: CancellationToken) -> tupl
     task: asyncio.Future[T] = asyncio.ensure_future(awaitable)
     cancel_wait = asyncio.ensure_future(token.wait_cancelled())
     try:
-        done, _pending = await asyncio.wait({task, cancel_wait}, return_when=asyncio.FIRST_COMPLETED)
+        waiters: set[asyncio.Future[Any]] = {task, cancel_wait}
+        done, _pending = await asyncio.wait(waiters, return_when=asyncio.FIRST_COMPLETED)
     except BaseException:
         task.cancel()
         _silence(task)
@@ -1055,7 +1056,10 @@ class OpenAICompatLLMClient:
                 method="POST",
             )
             with _request.urlopen(req, timeout=self._timeout) as resp:
-                return _json.loads(resp.read().decode("utf-8"))
+                parsed = _json.loads(resp.read().decode("utf-8"))
+                if not isinstance(parsed, dict):
+                    raise TypeError("LLM-Antwort ist kein JSON-Objekt")
+                return parsed
 
         if token is None:
             payload = await asyncio.to_thread(_post)

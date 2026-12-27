@@ -1,7 +1,9 @@
 """Spec-Laden + Validierung (T3/T9 Contract-Test-Grundlage)."""
 from __future__ import annotations
+
 import os
 from typing import Any
+
 import yaml
 
 SPEC_PATH = os.path.join(os.path.dirname(__file__), "nio_world_api_spec.yaml")

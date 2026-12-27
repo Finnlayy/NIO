@@ -1,6 +1,7 @@
 """Batch/Throttle <=15 Hz je Welt + Priority-Lane gate_alert (T7, Nexus-Learnings:
 batch_window + lane_split). Koalesziert agent_upsert pro Agent (neuester gewinnt)."""
 from __future__ import annotations
+
 from .events import CityEvent
 
 MIN_INTERVAL_MS = 1000.0 / 15.0  # ~66.7 ms

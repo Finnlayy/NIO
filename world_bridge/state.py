@@ -1,8 +1,8 @@
 """Welt-Zustand je world_id (live/shadow) — von Adapter-Events UND MCP-Tools
 gespeist. D3: getrennte Zustaende, keine Vermischung."""
 from __future__ import annotations
-from typing import Any
-from .events import CityEvent, SeqGen, ORB_STATES
+
+from .events import ORB_STATES, CityEvent, SeqGen
 
 
 class WorldState:

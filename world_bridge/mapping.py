@@ -5,7 +5,9 @@ Worker, Task(in_progress), parked limb, Approval-Ticket, Limb-Domaene,
 Orb-Zustand, Live/Shadow-Delta.
 """
 from __future__ import annotations
+
 from typing import Any
+
 from .events import CityEvent
 
 # Limb-Domaene -> district_type (Plan: trading/forge=bootstrap, library=vault, tavern)
@@ -106,14 +108,14 @@ def map_divergence(live_snap: dict[str, Any], shadow_snap: dict[str, Any],
     li, si = index(live_snap), index(shadow_snap)
     entities = []
     for key in sorted(set(li) | set(si)):
-        l, s = li.get(key), si.get(key)
-        if l is None:
+        live_ent, shadow_ent = li.get(key), si.get(key)
+        if live_ent is None:
             entities.append({"agent_id": key, "kind": "shadow_only"})
-        elif s is None:
+        elif shadow_ent is None:
             entities.append({"agent_id": key, "kind": "live_only"})
-        elif l.get("state") != s.get("state"):
+        elif live_ent.get("state") != shadow_ent.get("state"):
             entities.append({"agent_id": key, "kind": "state_diff",
-                             "live": l.get("state"), "shadow": s.get("state")})
+                             "live": live_ent.get("state"), "shadow": shadow_ent.get("state")})
     return CityEvent("divergence_diff", "live", {
         "entities": entities,
         "commit_stand_live": commit_live, "commit_stand_shadow": commit_shadow,

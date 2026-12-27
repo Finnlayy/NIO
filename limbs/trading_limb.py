@@ -696,7 +696,13 @@ class TradingLimb(LimbBase):
                 f"trading.stop verweigert: {reason}",
                 hint="Kein Signal gesendet. Prozess von Hand pruefen; logs/worker.json entfernen, wenn er fremd ist.",
             )
-        killed = self._kill_group(int(pid))
+        if not isinstance(pid, int):
+            raise LimbError(
+                ErrorCode.POLICY_DENIED,
+                "trading.stop verweigert: PID fehlt oder ist ungueltig",
+                hint="Kein Signal gesendet. Prozess von Hand pruefen; logs/worker.json entfernen, wenn er fremd ist.",
+            )
+        killed = self._kill_group(pid)
         if killed:
             layout.record.unlink(missing_ok=True)
         return {"stopped": killed, "pid": pid, "port": port}

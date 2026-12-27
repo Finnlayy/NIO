@@ -2,9 +2,10 @@
 je Welt, kein gemeinsamer Pool. Wiederverwendung der kanban-API (keine Business-Duplikate).
 """
 from __future__ import annotations
-import asyncio
+
 import subprocess
 from typing import Any, Protocol
+
 from . import mapping as M
 from .events import CityEvent, SeqGen
 
