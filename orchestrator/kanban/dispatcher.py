@@ -19,8 +19,9 @@ from .bus import HeartbeatStore, LockManager, TokenStore
 from .config import KanbanConfig
 from .decomposer import Decomposer
 from .models import KanbanEvent, KanbanTask, TaskStatus, Worker, WorkerStatus, new_id
+from .redact import redact_text
 from .sandbox import SandboxRunner, SandboxSpec
-from .soul import parse_soul
+from .soul import parse_soul, uses_kanban_tools
 from .store import KanbanStore
 from .sync import sync_back
 from .vault import ObsidianVault
@@ -280,6 +281,7 @@ class Dispatcher:
         # Vor dem ``try`` gebunden: das ``finally`` raeumt auch nach einem fruehen
         # Fehler auf, ohne an einer ungebundenen Variable zu scheitern.
         token: str | None = None
+        injected: tuple[str, ...] = ()
         branch = f"kanban/{run_id}"
         worktree_created = False
         base_branch: str | None = None
@@ -330,12 +332,13 @@ class Dispatcher:
                     await self.breaker.record_failure(task.id, worker.uid, "git worktree setup failed")
                     return
 
-            # Tokens
-            token = secrets.token_urlsafe(32)
-            await self.tokens.put(token, {"task_id": task.id, "worker_uid": worker.uid}, self._lease_s())
-            helpers.append(asyncio.create_task(self._keep_alive(task.id, worker.uid, token)))
-
-            secrets_env = {"NIO_KANBAN_TASK_TOKEN": token}
+            # Das Task-Token bekommt nur, wer die Kanban-Tools wirklich nutzt.
+            secrets_env: dict[str, str] = {}
+            if uses_kanban_tools(worker.soul_md):
+                token = secrets.token_urlsafe(32)
+                await self.tokens.put(token, {"task_id": task.id, "worker_uid": worker.uid}, self._lease_s())
+                helpers.append(asyncio.create_task(self._keep_alive(task.id, worker.uid, token)))
+                secrets_env["NIO_KANBAN_TASK_TOKEN"] = token
             source = secret_environment()
             soul = parse_soul(worker.soul_md)
             is_llm = soul.frontmatter.get("runtime", "").lower() == "llm"
@@ -345,6 +348,7 @@ class Dispatcher:
                 for n in self.config.secret_allowlist:
                     if n in source:
                         secrets_env[n] = source[n]
+            injected = tuple(secrets_env.values())
 
             # Use specific log function logic here to only log names of secrets
             await self.service.ledger.append(
@@ -376,7 +380,8 @@ class Dispatcher:
                 workspace_dir=self.config.workspace_dir,
                 task=task,
                 worker=worker,
-                result=result
+                result=result,
+                secrets=injected,
             )
 
             # Check if status has been updated externally
@@ -434,8 +439,9 @@ class Dispatcher:
                     self.log.warning(f"Vault-Notiz fuer {task.id} nicht aktualisiert: {e}")
 
         except Exception as e:
-            self.log.exception(f"Error in _run_worker for {task.id}: {e}")
-            await self.breaker.record_failure(task.id, worker.uid, f"Internal error: {e}")
+            safe = redact_text(str(e), injected)
+            self.log.exception(f"Error in _run_worker for {task.id}: {safe}")
+            await self.breaker.record_failure(task.id, worker.uid, f"Internal error: {safe}")
         finally:
             for helper in helpers:
                 helper.cancel()

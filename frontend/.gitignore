@@ -9,3 +9,6 @@ node_modules/
 
 # TradingView-OAuth-Tokens (lokal, nie versionieren)
 .tradingview-oauth.json
+
+# Versionierte Produktions-Builds (deploy/release_apollo.sh)
+.releases/

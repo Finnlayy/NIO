@@ -10,9 +10,29 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
-__all__ = ["REDACTED", "redact", "redact_text"]
+__all__ = ["NON_SECRET_INJECTED", "REDACTED", "redact", "redact_text", "secret_names", "secret_values"]
 
 REDACTED = "[REDACTED]"
+
+# Der Dispatcher injiziert diese Steuerwerte wie Geheimnisse, damit der Worker sie sieht.
+# Sie sind keine Zugangsdaten: der Fehlercode muss in der Worker-Antwort lesbar bleiben.
+NON_SECRET_INJECTED = frozenset({
+    "NIO_LLM_ERROR",
+    "NIO_LLM_PROVIDER",
+    "NIO_LLM_ENDPOINT",
+    "NIO_LLM_MODEL",
+    "NIO_LLM_PROTOCOL",
+})
+
+
+def secret_names(secrets: dict[str, str]) -> str:
+    """Kommagetrennte Namen der echten Geheimnisse fuer ``NIO_KANBAN_SECRET_NAMES``."""
+    return ",".join(name for name in secrets if name not in NON_SECRET_INJECTED)
+
+
+def secret_values(secrets: dict[str, str]) -> tuple[str, ...]:
+    """Werte, die aus Ausgaben geschwaerzt werden."""
+    return tuple(value for name, value in secrets.items() if name not in NON_SECRET_INJECTED and value)
 
 
 def _values(secrets: Iterable[str]) -> list[str]:

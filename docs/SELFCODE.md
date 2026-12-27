@@ -77,7 +77,7 @@ werden beschrieben.
 5. **Smoke** — `python -m orchestrator --quiet status` in der Kopie (ein Kern, der nicht
    mehr bootet, ist rot). Entfällt als `skipped`, wenn die Kopie kein `orchestrator/` hat.
 
-Budget: `--budget-s` (Default 110 s, der Dispatcher killt bei 120 s). Erschöpft es sich in
+Budget: `--budget-s` bzw. der Dispatcher-Alias `--timeout` (Default 110 s, der Dispatcher killt bei 120 s). Erschöpft es sich in
 einer Stufe, meldet das Gate `failed_stage` **mit** `error` → der Dispatcher parkt statt
 eines endlosen Retries.
 

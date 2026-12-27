@@ -7,6 +7,14 @@ Datumsangaben in UTC.
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- Alle offenen Branch-Staende sind in diese Linie uebernommen: Self-Code-Gate,
+  Zeitmessung, Antigravity, Kanban-Idempotenz, Codex-Review-Haertung,
+  UI-Testlauf-Persistenz und die aelteren UI-Zweige. Die Snapshots
+  `monorepo-workspace` und `release/omega-nio-complete` liegen unter
+  `legacy/`, weil sie keine gemeinsame Git-Geschichte mit `main` haben.
+
 ### Geändert
 
 - Marktdaten (`/api/market/*`) laufen über den **offiziellen TradingView-MCP**
@@ -19,6 +27,9 @@ Datumsangaben in UTC.
 
 ### Behoben
 
+- Das Sandbox-Gate nimmt neben `--budget-s` auch den Dispatcher-Schalter `--timeout` an.
+- Die Schwaerzung der Worker-Ausgabe laesst die LLM-Steuerwerte stehen, damit
+  `missing_secret` und die anderen Fehlercodes lesbar bleiben.
 - Refresh-Buttons der Markt-Widgets luden nur neue Simulationsdaten; jetzt
   holen sie sofort Live-Daten und umgehen dafür einmal den Server-Cache
   (`refreshKey` in `useMarketData`, `?fresh=1`).
