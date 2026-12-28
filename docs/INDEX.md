@@ -42,6 +42,8 @@ Stand: `9598911` (Merge PR #243) · Sprache: Deutsch, Code und Identifier englis
 | [`SELFCODE.md`](SELFCODE.md) | ~150 | Self-Code-Loop v8.3: Sandbox-Gate (E.D.I.T.H.), Dispatcher-Vertrag, Ledger (Nexus), Policy-Regel, was RED bleibt | Entwickler, Betrieb, Konzept |
 | [`TELEGRAM.md`](TELEGRAM.md) | ~110 | Telegram-Feeds: Einrichtung, Konfiguration, API, Sicherheit | Entwickler, Betrieb |
 | [`NEU.md`](NEU.md) | 470 | Core, Orchestrator, Limbs, Lernschleife | Entwickler |
+| [`CIEL.md`](CIEL.md) | ~170 | Ciel JIT-Tool-Orchestrator, Cold-Storage, Manas-Brücke | Entwickler |
+| [`CIEL-GRENZKARTE.md`](CIEL-GRENZKARTE.md) | ~20 | Übergaben der Manas-Brücke vom Text bis zum Echo-Result | Entwickler |
 | [`APOLLO-CORE.md`](APOLLO-CORE.md) | ~240 | Orb, Neuronaler Graph, Router, Deck, Terminal | Nutzer, Frontend |
 | [`OPS-GRID.md`](OPS-GRID.md) | ~180 | 10 Widgets, Drag/Resize, MCP-Konsole | Nutzer, Frontend |
 | [`SPEECH.md`](SPEECH.md) | ~80 | Spracheingabe, speaches lokal einrichten, Speech-Limb, Sprachstatus im Orb | Nutzer, Betrieb |
