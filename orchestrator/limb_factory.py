@@ -34,8 +34,10 @@ from pathlib import Path
 from typing import Any
 
 from apollo.ciel.manas import CreatedAccessorySpec, tokenize_objective
+from core.accessory import build_accessory_intent
 from core.atomic import atomic_write_bytes
-from core.protocol import new_id, utc_now_iso
+from core.config import NeuConfig
+from core.protocol import ErrorCode, Intent, ProtocolError, Result, new_id, utc_now_iso
 
 __all__ = ["ACCESSORIES_INDEX", "LimbFactory", "slugify_limb_name"]
 
@@ -83,19 +85,24 @@ erfordert menschliche Freigabe (Constitution Guard).
 
 from __future__ import annotations
 
-import json
+import os
 import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-_HERE = Path(__file__).resolve()
-_REPO_ROOT = next((p for p in _HERE.parents if (p / "core" / "protocol.py").is_file()), _HERE.parents[min(2, len(_HERE.parents) - 1)])
-for _entry in (str(_REPO_ROOT / "limbs"), str(_REPO_ROOT)):
-    if _entry not in sys.path:
-        sys.path.insert(0, _entry)
+# Der Orchestrator setzt NEU_ROOT; sonst liegt die Wurzel oberhalb des Accessories.
+_ENV_ROOT = os.environ.get("NEU_ROOT")
+_REPO_ROOT = Path(_ENV_ROOT) if _ENV_ROOT else next(
+    (p for p in Path(__file__).resolve().parents if (p / "core" / "protocol.py").is_file()), None
+)
+if _REPO_ROOT is not None and str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
 
-from core.protocol import PROTOCOL_VERSION, ErrorCode, new_id, utc_now_iso  # noqa: E402
+from core.accessory import accessory_operations  # noqa: E402
+from core.config import NeuConfig  # noqa: E402
+from core.protocol import PROTOCOL_VERSION, ErrorCode, utc_now_iso  # noqa: E402
+from limbs.base import LimbBase, LimbContext, LimbError  # noqa: E402
 
 LIMB_NAME = "{slug}"
 LIMB_VERSION = "0.1.0"
@@ -104,19 +111,24 @@ LIMB_KEYWORDS = {safe_keywords}
 DEFAULT_OBJECTIVE = {safe_objective}
 
 
-class {class_name}:
+class {class_name}(LimbBase):
     """Protokollkonformes Stdlib-Accessory fuer '{slug}.ping' und '{slug}.run'."""
 
     name = LIMB_NAME
     version = LIMB_VERSION
+    description = LIMB_DESCRIPTION
 
-    def handlers(self) -> dict[str, Callable[[Mapping[str, Any]], dict[str, Any]]]:
+    def __init__(self, config: NeuConfig | None = None) -> None:
+        cfg = config or NeuConfig.load()
+        super().__init__(cfg, accessory_operations(cfg, LIMB_NAME))
+
+    def handlers(self) -> dict[str, Callable[[Mapping[str, Any], LimbContext], Mapping[str, Any]]]:
         return {{
             f"{{self.name}}.ping": self._ping,
             f"{{self.name}}.run": self._run,
         }}
 
-    def _ping(self, params: Mapping[str, Any]) -> dict[str, Any]:
+    def _ping(self, params: Mapping[str, Any], ctx: LimbContext) -> dict[str, Any]:
         return {{
             "limb": self.name,
             "version": self.version,
@@ -126,13 +138,13 @@ class {class_name}:
             "accessory": True,
         }}
 
-    def _run(self, params: Mapping[str, Any]) -> dict[str, Any]:
+    def _run(self, params: Mapping[str, Any], ctx: LimbContext) -> dict[str, Any]:
         objective = str(params.get("objective") or DEFAULT_OBJECTIVE).strip()
         payload = params.get("payload")
         if payload is None:
             payload = {{}}
         if not isinstance(payload, Mapping):
-            raise ValueError("params.payload muss ein JSON-Objekt sein")
+            raise LimbError(ErrorCode.SCHEMA_INVALID, "params.payload muss ein JSON-Objekt sein", hint="Parameter pruefen.")
         return {{
             "limb": self.name,
             "operation": f"{{self.name}}.run",
@@ -147,81 +159,9 @@ class {class_name}:
             "executed_at": utc_now_iso(),
         }}
 
-    def execute_intent(self, intent: Mapping[str, Any]) -> dict[str, Any]:
-        op = str(intent.get("operation") or "")
-        params = dict(((intent.get("task") or {{}}).get("params")) or {{}})
-        started = utc_now_iso()
-        handler = self.handlers().get(op)
-        if handler is None:
-            return {{
-                "protocol": "neu/result",
-                "version": PROTOCOL_VERSION,
-                "result_id": new_id("res"),
-                "intent_id": str(intent.get("intent_id") or ""),
-                "job_id": str(intent.get("job_id") or ""),
-                "node_id": f"accessory.{{self.name}}",
-                "timestamp": started,
-                "status": "failed",
-                "output": {{}},
-                "error": {{
-                    "code": ErrorCode.UNSUPPORTED_OP,
-                    "message": f"Operation '{{op}}' wird von Accessory '{{self.name}}' nicht unterstuetzt.",
-                    "hint": f"Erlaubt: {{sorted(self.handlers())}}",
-                }},
-                "duration_ms": 0,
-            }}
-        try:
-            output = handler(params)
-        except Exception as exc:
-            return {{
-                "protocol": "neu/result",
-                "version": PROTOCOL_VERSION,
-                "result_id": new_id("res"),
-                "intent_id": str(intent.get("intent_id") or ""),
-                "job_id": str(intent.get("job_id") or ""),
-                "node_id": f"accessory.{{self.name}}",
-                "timestamp": started,
-                "status": "failed",
-                "output": {{}},
-                "error": {{
-                    "code": ErrorCode.SCHEMA_INVALID,
-                    "message": str(exc),
-                    "hint": "Parameter pruefen.",
-                }},
-                "duration_ms": 0,
-            }}
-        return {{
-            "protocol": "neu/result",
-            "version": PROTOCOL_VERSION,
-            "result_id": new_id("res"),
-            "intent_id": str(intent.get("intent_id") or ""),
-            "job_id": str(intent.get("job_id") or ""),
-            "node_id": f"accessory.{{self.name}}",
-            "timestamp": started,
-            "status": "success",
-            "output": output,
-            "error": None,
-            "duration_ms": 0,
-        }}
-
-
-def main(argv: list[str] | None = None) -> int:
-    args = list(sys.argv[1:] if argv is None else argv)
-    intent_path: str | None = None
-    for idx, arg in enumerate(args):
-        if arg == "--intent" and idx + 1 < len(args):
-            intent_path = args[idx + 1]
-    if not intent_path:
-        sys.stderr.write("usage: --intent <path>\\n")
-        return 3
-    intent = json.loads(Path(intent_path).read_text(encoding="utf-8"))
-    result = {class_name}().execute_intent(intent)
-    print(json.dumps(result, ensure_ascii=False), flush=True)
-    return 0
-
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit({class_name}().main())
 '''
 
 
@@ -244,32 +184,62 @@ def _load_module():
     return module
 
 
+_MOD = _load_module()
+
+from core.accessory import build_accessory_intent  # noqa: E402
+from core.protocol import Intent, Result  # noqa: E402
+
+
 class Test{class_name}(unittest.TestCase):
+    def setUp(self) -> None:
+        self.limb = _MOD.{class_name}()
+
+    def _run(self, intent: Intent) -> dict:
+        result = self.limb.execute(intent).to_dict()
+        Result.from_dict(result, intent=intent)
+        return result
+
     def test_ping_returns_success(self) -> None:
-        mod = _load_module()
-        res = mod.{class_name}().execute_intent({{"intent_id": "t1", "job_id": "j1", "operation": "{slug}.ping", "task": {{"params": {{}}}}}})
+        res = self._run(build_accessory_intent(self.limb.config, "{slug}", "{slug}.ping"))
         self.assertEqual(res["protocol"], "neu/result")
         self.assertEqual(res["status"], "success")
         self.assertEqual(res["output"]["limb"], "{slug}")
 
     def test_run_returns_handled_payload(self) -> None:
-        mod = _load_module()
-        res = mod.{class_name}().execute_intent(
-            {{"intent_id": "t2", "job_id": "j1", "operation": "{slug}.run", "task": {{"params": {{"objective": "probe", "payload": {{"k": "v"}}}}}}}}
-        )
+        params = {{"objective": "probe", "payload": {{"k": "v"}}}}
+        res = self._run(build_accessory_intent(self.limb.config, "{slug}", "{slug}.run", params))
         self.assertEqual(res["status"], "success")
         self.assertEqual(res["output"]["status"], "handled")
         self.assertEqual(res["output"]["echo"], {{"k": "v"}})
 
     def test_unknown_operation_fails_closed(self) -> None:
-        mod = _load_module()
-        res = mod.{class_name}().execute_intent({{"intent_id": "t3", "job_id": "j1", "operation": "{slug}.nope", "task": {{"params": {{}}}}}})
-        self.assertEqual(res["status"], "failed")
+        raw = build_accessory_intent(self.limb.config, "{slug}", "{slug}.ping").to_dict()
+        raw["task"]["operation"] = "{slug}.nope"
+        res = self._run(Intent.from_dict(raw))
+        self.assertEqual(res["status"], "rejected")
 
 
 if __name__ == "__main__":
     unittest.main()
 '''
+
+
+def _crash_result(intent: Intent, code: str, message: str) -> dict[str, Any]:
+    """Protokollkonformes Fehler-Result, wenn das Accessory kein gueltiges liefert."""
+    now = utc_now_iso()
+    return Result(
+        result_id=new_id("res"),
+        intent_id=intent.intent_id,
+        trace_id=intent.trace_id,
+        job_id=intent.job_id,
+        iteration=intent.iteration,
+        status="failed",
+        operation=intent.operation,
+        limb_name=intent.target_limb,
+        started_at=now,
+        finished_at=now,
+        error={"code": code, "message": message[:16000], "hint": ""},
+    ).to_dict()
 
 
 class LimbFactory:
@@ -280,12 +250,42 @@ class LimbFactory:
         repo_root: Path | None = None,
         accessories_dir: Path | None = None,
         workspace_dir: Path | None = None,
+        config: NeuConfig | None = None,
     ) -> None:
-        self.repo_root = (repo_root or Path(__file__).resolve().parent.parent).resolve()
+        self.repo_root = (repo_root or (config.repo_root if config else None) or Path(__file__).resolve().parent.parent).resolve()
+        if workspace_dir is None and config is not None:
+            workspace_dir = Path(config.workspace_dir)
         self.workspace_root = Path(workspace_dir).resolve() if workspace_dir is not None else (self.repo_root / "workspace").resolve()
         self.accessories_dir = (accessories_dir or (self.workspace_root / "limbs")).resolve()
         # Sicherheitsinvariante: die Factory darf niemals in geschuetzte Kernpfade schreiben.
         self._assert_inside_workspace(self.accessories_dir)
+        self.config = config or NeuConfig.load(self.repo_root, workspace_dir=self.workspace_root)
+
+    def _subprocess_env(self, runtime_dir: str) -> dict[str, str]:
+        """Isolierte Umgebung: LimbBase legt seine Laufzeitordner nur im Temp-Verzeichnis an."""
+        return {
+            "PATH": os.environ.get("PATH", ""),
+            "PYTHONPATH": str(self.repo_root),
+            "NEU_ROOT": str(self.repo_root),
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "NEU_RUNTIME_DIR": runtime_dir,
+            "NEU_WORKSPACE_DIR": str(self.workspace_root),
+        }
+
+    def _run_subprocess(self, limb_path: Path, intent: Intent, timeout_s: float) -> subprocess.CompletedProcess[str]:
+        with tempfile.TemporaryDirectory(prefix="nio-accessory-") as tmp:
+            intent_path = Path(tmp) / "intent.json"
+            intent_path.write_text(intent.to_json(indent=None), encoding="utf-8")
+            return subprocess.run(
+                [sys.executable, str(limb_path), "--intent", str(intent_path)],
+                cwd=str(self.repo_root),
+                env=self._subprocess_env(str(Path(tmp) / "runtime")),
+                capture_output=True,
+                text=True,
+                timeout=timeout_s,
+                start_new_session=True,
+                check=False,
+            )
 
     def _assert_inside_workspace(self, target: Path) -> None:
         ws = self.workspace_root
@@ -435,45 +435,33 @@ class LimbFactory:
         except py_compile.PyCompileError as exc:
             return False, f"compile_failed: {exc}"
 
-        env = {"PATH": os.environ.get("PATH", ""), "PYTHONPATH": str(self.repo_root), "PYTHONDONTWRITEBYTECODE": "1"}
-        test_proc = subprocess.run(
-            [sys.executable, str(test_path)],
-            cwd=str(self.repo_root),
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=_SUBPROCESS_TIMEOUT_S,
-            start_new_session=True,
-            check=False,
-        )
-        if test_proc.returncode != 0:
-            return False, f"unittest_failed: {(test_proc.stderr or test_proc.stdout)[-400:]}"
-
-        with tempfile.NamedTemporaryFile("w", suffix=".json", encoding="utf-8", delete=True) as tmp:
-            json.dump(
-                {"intent_id": new_id("int"), "job_id": new_id("job"), "operation": f"{slug}.ping", "task": {"params": {}}},
-                tmp,
-            )
-            tmp.flush()
-            smoke = subprocess.run(
-                [sys.executable, str(limb_path), "--intent", tmp.name],
-                cwd=str(self.repo_root),
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=_SUBPROCESS_TIMEOUT_S,
-                start_new_session=True,
-                check=False,
-            )
-        if smoke.returncode != 0:
-            return False, f"smoke_failed_rc_{smoke.returncode}: {smoke.stderr[-300:]}"
         try:
-            result = json.loads(smoke.stdout.strip())
-        except ValueError as exc:
-            return False, f"smoke_invalid_json: {exc}"
-        if result.get("protocol") != "neu/result" or result.get("status") != "success":
-            return False, f"smoke_unexpected_result: {str(result)[:240]}"
-        return True, "compile=ok, unittest=ok, subprocess_ping=ok"
+            with tempfile.TemporaryDirectory(prefix="nio-accessory-test-") as tmp:
+                test_proc = subprocess.run(
+                    [sys.executable, str(test_path)],
+                    cwd=str(self.repo_root),
+                    env=self._subprocess_env(str(Path(tmp) / "runtime")),
+                    capture_output=True,
+                    text=True,
+                    timeout=_SUBPROCESS_TIMEOUT_S,
+                    start_new_session=True,
+                    check=False,
+                )
+            if test_proc.returncode != 0:
+                return False, f"unittest_failed: {(test_proc.stderr or test_proc.stdout)[-400:]}"
+
+            intent = build_accessory_intent(self.config, slug, f"{slug}.ping")
+            smoke = self._run_subprocess(limb_path, intent, _SUBPROCESS_TIMEOUT_S)
+            if smoke.returncode != 0:
+                return False, f"smoke_failed_rc_{smoke.returncode}: {smoke.stderr[-300:]}"
+            result = Result.from_json(smoke.stdout.strip(), intent=intent)
+        except subprocess.TimeoutExpired:
+            return False, "timeout: Verifikation hat das Zeitbudget ueberschritten"
+        except ProtocolError as exc:
+            return False, f"protocol_invalid: {exc}"
+        if not result.ok:
+            return False, f"smoke_unexpected_result: {result.status} {result.error}"
+        return True, "compile=ok, unittest=ok, subprocess_ping=ok, protocol=ok"
 
     def execute_accessory(
         self,
@@ -491,36 +479,14 @@ class LimbFactory:
         entrypoint = Path(str(entry["entrypoint"]))
         limb_path = entrypoint.resolve() if entrypoint.is_absolute() else (self.repo_root / entrypoint).resolve()
         self._assert_inside_workspace(limb_path)
-        env = {"PATH": os.environ.get("PATH", ""), "PYTHONPATH": str(self.repo_root), "PYTHONDONTWRITEBYTECODE": "1"}
-        with tempfile.NamedTemporaryFile("w", suffix=".json", encoding="utf-8", delete=True) as tmp:
-            json.dump(
-                {
-                    "intent_id": new_id("int"),
-                    "job_id": new_id("job"),
-                    "operation": operation,
-                    "task": {"params": dict(params or {})},
-                },
-                tmp,
-            )
-            tmp.flush()
-            proc = subprocess.run(
-                [sys.executable, str(limb_path), "--intent", tmp.name],
-                cwd=str(self.repo_root),
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=timeout_s,
-                start_new_session=True,
-                check=False,
-            )
+        intent = build_accessory_intent(self.config, slug, operation, params)
+        proc = self._run_subprocess(limb_path, intent, timeout_s)
         if proc.returncode != 0:
-            return {
-                "protocol": "neu/result",
-                "status": "failed",
-                "output": {},
-                "error": {"code": "E_LIMB_CRASH", "message": proc.stderr[-400:] or f"exit {proc.returncode}"},
-            }
-        return dict(json.loads(proc.stdout.strip()))
+            return _crash_result(intent, ErrorCode.LIMB_CRASH, proc.stderr[-400:] or f"exit {proc.returncode}")
+        try:
+            return Result.from_json(proc.stdout.strip(), intent=intent).to_dict()
+        except ProtocolError as exc:
+            return _crash_result(intent, ErrorCode.SCHEMA_INVALID, str(exc))
 
     def _rel(self, path: Path) -> str:
         resolved = path.resolve()

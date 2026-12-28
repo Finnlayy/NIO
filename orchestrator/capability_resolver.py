@@ -19,7 +19,6 @@ from __future__ import annotations
 import json
 import time
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from apollo.ciel.manas import (
@@ -109,7 +108,7 @@ class CapabilityResolver:
         self.config = config or NeuConfig.load()
         self.repo_root = self.config.repo_root
         self.limb_registry = limb_registry or LimbRegistry(self.config)
-        self.limb_factory = limb_factory or LimbFactory(self.repo_root, workspace_dir=Path(self.config.workspace_dir))
+        self.limb_factory = limb_factory or LimbFactory(config=self.config)
         self.cold_storage = cold_storage
         self._operations = self._load_operations()
 

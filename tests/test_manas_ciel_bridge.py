@@ -16,10 +16,11 @@ from pathlib import Path
 from apollo.ciel import ColdStorageRegistry, build_ciel_layer
 from apollo.ciel.manas import analyse_problem_deterministic, is_voice_approval_attempt
 from core.config import NeuConfig
+from core.protocol import Result
 from orchestrator.capability_resolver import CapabilityResolver
-from orchestrator.ciel_bridge import CielOrchestratorBridge
+from orchestrator.ciel_bridge import CielOrchestratorBridge, derive_params_for_operation
 from orchestrator.limb_factory import LimbFactory, _render_limb_source
-from orchestrator.runner import LimbRegistry
+from orchestrator.runner import LimbRegistry, Orchestrator
 
 from . import REPO_ROOT
 
@@ -146,11 +147,46 @@ class ManasCielBridgeTests(unittest.TestCase):
         self.assertTrue((self.workspace / "limbs" / "wetterprobe_limb.py").is_file())
         self.assertFalse((Path(REPO_ROOT) / "workspace" / "limbs" / "wetterprobe_limb.py").exists())
         result = factory.execute_accessory("wetterprobe", "wetterprobe.ping", {})
-        self.assertEqual(result.get("status"), "success")
-        self.assertEqual(result.get("output", {}).get("limb"), "wetterprobe")
+        parsed = Result.from_dict(result)
+        self.assertEqual(parsed.status, "success")
+        self.assertEqual(parsed.operation, "wetterprobe.ping")
+        self.assertEqual(parsed.limb_name, "wetterprobe")
+        self.assertEqual(parsed.output.get("limb"), "wetterprobe")
+
+    def _bridge(self) -> CielOrchestratorBridge:
+        return CielOrchestratorBridge(self.config, orchestrator=Orchestrator(self.config, quiet=True))
+
+    def test_bridge_creates_and_runs_accessory(self) -> None:
+        report = asyncio.run(self._bridge().execute_request("neuen limb erstellen fuer Wetterdaten", preferred_limb_name="wetter"))
+        self.assertTrue(report.ok, report.final_answer)
+        self.assertEqual(report.decision, "create_new_limb")
+        self.assertEqual(Result.from_dict(report.result).operation, "wetter.run")
+
+    def test_partial_result_is_not_success(self) -> None:
+        report = asyncio.run(
+            self._bridge().execute_request("sys.simulate", params={"mode": "partial"}, auto_create_limb=False)
+        )
+        self.assertFalse(report.ok)
+        self.assertEqual(report.result["status"], "partial")
+        self.assertEqual(report.result["status_report"]["remaining"], ["Teil B"])
+        self.assertIn("Teil B", report.final_answer)
+
+    def test_vault_query_drops_command_phrase(self) -> None:
+        cases = {
+            "Such im Vault nach NIO": "NIO",
+            "Suche im Vault nach NIO": "NIO",
+            "find in vault NIO": "NIO",
+            "search for NIO in the vault": "NIO",
+            "vault search NIO": "NIO",
+            "vault.search NIO": "NIO",
+            "NIO Architektur": "NIO Architektur",
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(derive_params_for_operation("vault.search", text)["query"], expected)
 
     def test_bridge_runs_echo_through_orchestrator(self) -> None:
-        bridge = CielOrchestratorBridge(self.config)
+        bridge = self._bridge()
         report = asyncio.run(
             bridge.execute_request(
                 "echo CIEL-Grenzkarte",
