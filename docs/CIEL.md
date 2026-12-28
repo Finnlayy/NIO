@@ -22,6 +22,9 @@ gebaut — keine einzige Zeile Bestandscode wurde geändert (außer `pyproject.t
 `apollo`-Pakete + optionales `ciel`-Extra). Anbindung lesend/delegierend:
 
 - `ColdStorageRegistry.from_limb_registry()` spiegelt Limb-Operations als Tools.
+  Ohne `limb_executor` bleibt die Spiegelung schema-only; mit Executor werden
+  Operationen aktiver Limbs ausführbar. Die Manas-Brücke
+  (`orchestrator.ciel_bridge`) verdrahtet Resolver, Factory und Orchestrator.
 - `CielFastMCPWrapper` delegiert alles per `__getattr__` an die Original-Instanz.
 - Ciel-Events (`ciel.*`) sind neue Bus-Kinds — der Bus prüft nicht, also kein Bruch.
 
@@ -141,8 +144,13 @@ asyncio.run(main())
 ```
 
 Ohne FastMCP-Server: `build_ciel_layer(limb_registry=limb_registry)` spiegelt
-die NEU-Limb-Operations; ganz ohne Argumente startet eine leere Registry
+die NEU-Limb-Operations schema-only; ganz ohne Argumente startet eine leere Registry
 (Tools via `ciel.registry.register*`, Handler via `register_handler`).
+Mit `limb_executor=` und `operation_schemas=` werden aktive Limbs ausführbar.
+Die CLI `python3 -m orchestrator.ciel_bridge --text "sys.ping" --json` führt
+den Manas-Zyklus (ROUGE/BLANCHE/NOIR/JAUNE) gegen den echten Orchestrator aus.
+Neue Accessories landen nur unter dem konfigurierten Workspace und brauchen
+für die Aufnahme in `limbs/registry.json` eine getippte Freigabe.
 
 Events auf dem NEU-Bus: `ciel.registry.snapshot`, `ciel.gate.decision`,
 `ciel.gate.bypass_executed`, `ciel.sandbox.turn`, `ciel.sandbox.tool_call`,

@@ -14,6 +14,10 @@ Datumsangaben in UTC.
   UI-Testlauf-Persistenz und die aelteren UI-Zweige. Die Snapshots
   `monorepo-workspace` und `release/omega-nio-complete` liegen unter
   `legacy/`, weil sie keine gemeinsame Git-Geschichte mit `main` haben.
+- Manas/Ciel-Brücke aus dem Reststand `feat/kanban-ui`: deterministischer
+  Capability-Resolver, ausführbare Limb-Spiegelung in der Cold-Storage-Registry
+  und Limb-Factory für verifizierte Accessories unter dem Workspace.
+  Sprach-Freigaben bleiben blockiert; Read-only-Modus legt keine Accessories an.
 
 ### Geändert
 

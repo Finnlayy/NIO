@@ -29,6 +29,7 @@ Schnellstart::
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -52,6 +53,23 @@ from .execution_env import (
     ExecutionEnvironment,
     LocalExecutionEnv,
     SubprocessExecutionEnv,
+)
+from .manas import (
+    VOICE_APPROVAL_RE,
+    BlastRadius,
+    CapabilityOption,
+    CreatedAccessorySpec,
+    KernelId,
+    ManasExecutionReport,
+    PrimordialRole,
+    PrimordialStep,
+    ProblemAnalysis,
+    ResolutionDecision,
+    StepStatus,
+    analyse_problem_deterministic,
+    classify_blast_radius,
+    is_voice_approval_attempt,
+    tokenize_objective,
 )
 from .mcp_nodes import (
     MCP_CLIENT_NAME,
@@ -152,13 +170,17 @@ async def build_ciel_layer(
     top_k: int = JIT_TOP_K,
     max_turns: int = 6,
     mcp_config: str | Path | None = None,
+    operation_schemas: Mapping[str, Mapping[str, Any]] | None = None,
+    limb_executor: Any | None = None,
 ) -> CielLayer:
     """Baut und verdrahtet die komplette Ciel-Schicht (async, ein Aufruf).
 
     * ``fastmcp_server``: wird per :class:`CielFastMCPWrapper` abgefangen
       (Bestandsinstanz läuft unverändert weiter) und alle Tools werden ins
       Cold-Storage übernommen.
-    * ``limb_registry``: NEU-``LimbRegistry`` wird lesend als Tools gespiegelt.
+    * ``limb_registry``: NEU-``LimbRegistry`` wird als Tools gespiegelt.
+      Ohne ``limb_executor`` bleibt das rein lesend; mit Executor werden
+      Operationen aktiver Limbs ausführbar.
     * Beide ``None``: leere Registry (Tools via ``registry.register*``).
     * ``telemetry``: eigener Publisher (Default: neu + Bus-Spiegelung, wenn
       ``event_bus`` gesetzt). ``uds_socket``: zusaetzlich UDS-Datagramme an
@@ -185,11 +207,17 @@ async def build_ciel_layer(
         else:
             await wrapper.ainit()
     if limb_registry is not None:
-        limb_mirror = ColdStorageRegistry.from_limb_registry(limb_registry, embedder=active_embedder, event_bus=event_bus)
+        limb_mirror = ColdStorageRegistry.from_limb_registry(
+            limb_registry,
+            embedder=active_embedder,
+            event_bus=event_bus,
+            operation_schemas=operation_schemas,
+            limb_executor=limb_executor,
+        )
         for name in limb_mirror.names():
             record = limb_mirror.require(name)
             if name not in registry:
-                registry.register(record, origin="limb", persist=False)
+                registry.register(record, handler=limb_mirror.get_handler(name), origin="limb", persist=False)
         if registry.cache_path is not None:
             registry.save_cache(registry.cache_path)
     mcp_registrations: list[MCPNodeRegistration] = []
@@ -241,12 +269,15 @@ __all__ = [
     "REQUEST_ADDITIONAL_SKILL_SCHEMA",
     "SANDBOX_SYSTEM_PROMPT",
     "SYNTHESIS_THRESHOLD",
+    "VOICE_APPROVAL_RE",
     "AbortReason",
     "AgentResult",
     "AssistantMessage",
     "AutoEmbeddingProvider",
     "BaseModel",
+    "BlastRadius",
     "CancellationToken",
+    "CapabilityOption",
     "CielConfigError",
     "CielError",
     "CielFastMCPWrapper",
@@ -256,6 +287,7 @@ __all__ = [
     "CielLayer",
     "CielTelemetryPublisher",
     "ColdStorageRegistry",
+    "CreatedAccessorySpec",
     "DAGLineageView",
     "DAGStateManager",
     "DAGTurnNode",
@@ -268,6 +300,7 @@ __all__ = [
     "GateDecision",
     "HashEmbeddingProvider",
     "InMemoryDAGStore",
+    "KernelId",
     "LLMClient",
     "LocalExecutionEnv",
     "MCPNodeClient",
@@ -279,19 +312,25 @@ __all__ = [
     "MCPTransportError",
     "MacroSkillSynthesizer",
     "MacroSynthesis",
+    "ManasExecutionReport",
     "NCMGate",
     "NoOpLLMClient",
     "OnnxEmbeddingProvider",
     "OpenAICompatLLMClient",
+    "PrimordialRole",
+    "PrimordialStep",
+    "ProblemAnalysis",
     "ReceiptStatus",
     "RedisDAGStore",
     "RegistryFunctionExecutor",
+    "ResolutionDecision",
     "RoutingMode",
     "SSEMCPTransport",
     "SandboxAgent",
     "ScoredTool",
     "ScriptedLLMClient",
     "StdioMCPTransport",
+    "StepStatus",
     "SubAgentDelegator",
     "SubAgentReceipt",
     "SubAgentTaskSpec",
@@ -306,12 +345,15 @@ __all__ = [
     "TurnStatus",
     "UDSDatagramSubscriber",
     "WorkingMemoryPin",
+    "analyse_problem_deterministic",
     "build_ciel_layer",
+    "classify_blast_radius",
     "cluster_for",
     "cold_state_sync_event",
     "cosine_similarity",
     "estimate_tokens",
     "expand_env_vars",
+    "is_voice_approval_attempt",
     "jit_reload_event",
     "load_and_register_mcp_nodes",
     "load_mcp_config",
@@ -322,5 +364,6 @@ __all__ = [
     "register_recall_tool",
     "routing_event",
     "run_handler",
+    "tokenize_objective",
     "working_state_hash",
 ]

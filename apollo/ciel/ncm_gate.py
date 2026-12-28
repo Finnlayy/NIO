@@ -109,7 +109,7 @@ def _call_convention(handler: ToolHandler) -> str:
 
 async def run_handler(handler: ToolHandler, arguments: dict[str, Any]) -> Any:
     """Ruft einen Handler auf — async direkt, sync im Worker-Thread (nie blockierend)."""
-    if asyncio.iscoroutinefunction(handler):
+    if inspect.iscoroutinefunction(handler):
         if _call_convention(handler) == "single":
             return await handler(arguments)
         return await handler(**arguments)
