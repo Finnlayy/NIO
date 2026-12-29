@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -248,6 +249,21 @@ class TestDispatcherRedacts(unittest.IsolatedAsyncioTestCase):
         sandbox, dump = await self._run("command")
         self.assertNotIn("NIO_KANBAN_TASK_TOKEN", sandbox.specs[0].secrets)
         self._assert_clean(sandbox, dump)
+
+    async def test_timeout_value_does_not_break_the_result(self) -> None:
+        # Kurzer Steuerwert: geschwaerzt wuerde aus der Zahl 19001 ungueltiges JSON, der Lauf gaelte als "no result".
+        class NumberSandbox(LeakySandbox):
+            async def run(self, spec, *, on_heartbeat):
+                result = await super().run(spec, on_heartbeat=on_heartbeat)
+                (result.out_dir / "result.json").write_text(json.dumps({"status": "completed", "result_payload": {"ms": 19001}, "reason": ""}))
+                return result
+
+        name = "NIO_KANBAN_OPENCODE_TIMEOUT_S"
+        self.config = replace(self.config, secret_allowlist=(name,))
+        with mock.patch.dict(os.environ, {name: "900"}), mock.patch(f"{__name__}.LeakySandbox", NumberSandbox):
+            await self._run("opencode")
+        task = await self.store.get_task("t-000000000001")
+        self.assertEqual((task.status, task.result_payload.get("ms")), (TaskStatus.COMPLETED, 19001))
 
 
 if __name__ == "__main__":

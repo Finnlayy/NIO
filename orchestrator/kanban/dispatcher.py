@@ -19,7 +19,7 @@ from .bus import HeartbeatStore, LockManager, TokenStore
 from .config import KanbanConfig
 from .decomposer import Decomposer
 from .models import REPAIR_SKILL, KanbanEvent, KanbanTask, TaskStatus, Worker, WorkerStatus, new_id
-from .redact import redact_text
+from .redact import redact_text, secret_values
 from .sandbox import SandboxRunner, SandboxSpec
 from .soul import parse_soul, uses_kanban_tools
 from .store import KanbanStore
@@ -351,7 +351,7 @@ class Dispatcher:
                 for n in self.config.secret_allowlist:
                     if n in source:
                         secrets_env[n] = source[n]
-            injected = tuple(secrets_env.values())
+            injected = secret_values(secrets_env)
 
             # Use specific log function logic here to only log names of secrets
             await self.service.ledger.append(
