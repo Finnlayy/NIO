@@ -21,7 +21,7 @@ from orchestrator.kanban.decomposer import ChecklistDecomposer
 from orchestrator.kanban.dispatcher import Dispatcher
 from orchestrator.kanban.models import KanbanBoard, KanbanTask, TaskStatus, Worker, WorkerStatus
 from orchestrator.kanban.notify import NullNotifier
-from orchestrator.kanban.redact import REDACTED, redact
+from orchestrator.kanban.redact import REDACTED, redact, secret_names, secret_values
 from orchestrator.kanban.sandbox import SandboxResult, SandboxSpec, _ProcessSandbox
 from orchestrator.kanban.soul import uses_kanban_tools
 from orchestrator.kanban.store import SqliteKanbanStore
@@ -43,6 +43,11 @@ class TestRedactHelper(unittest.TestCase):
         self.assertNotIn(SECRET_A[:-2], json.dumps(out))
         self.assertNotIn(SECRET_B, json.dumps(out))
         self.assertEqual(out["a"], f"x{REDACTED}y")
+
+    def test_timeout_is_not_a_secret(self) -> None:
+        # Als Geheimnis behandelt zerstoerte "1750" jede Zahl mit diesen Ziffern in result.json.
+        env = {"NIO_KANBAN_OPENCODE_TIMEOUT_S": "1750", "FREELLMAPI_KEY": "geheim"}
+        self.assertEqual((secret_names(env), secret_values(env)), ("FREELLMAPI_KEY", ("geheim",)))
 
     def test_empty_secret_is_ignored(self) -> None:
         self.assertEqual(redact("abc", [""]), "abc")
