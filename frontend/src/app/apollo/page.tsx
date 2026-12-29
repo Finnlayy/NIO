@@ -43,6 +43,7 @@ export default function ApolloStagePage() {
 
   /* Freigaben kommen per SSE über den Kanban-Bus; der Strom wird beim Verlassen der Seite geschlossen. */
   useEffect(() => useApolloStore.getState().startApprovalStream(), []);
+  useEffect(() => useApolloStore.getState().hydrate(), []);
 
   useEffect(() => {
     if (booted.current) return;

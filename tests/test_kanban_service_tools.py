@@ -32,6 +32,7 @@ class FakeKanbanStore(KanbanStore):
     def __init__(self):
         self.boards = {}
         self.tasks = {}
+        self.idempotency = {}
         self.workers = {}
         self.audit = []
         self.audit_seq = 0
@@ -52,6 +53,14 @@ class FakeKanbanStore(KanbanStore):
     async def create_task(self, task: KanbanTask) -> KanbanTask:
         self.tasks[task.id] = task
         return task
+
+    async def create_task_idempotent(self, task: KanbanTask, key: str) -> tuple[KanbanTask, bool]:
+        existing_id = self.idempotency.get(key)
+        if existing_id is not None:
+            return self.tasks[existing_id], False
+        self.tasks[task.id] = task
+        self.idempotency[key] = task.id
+        return task, True
 
     async def get_task(self, task_id: str) -> KanbanTask | None:
         return self.tasks.get(task_id)

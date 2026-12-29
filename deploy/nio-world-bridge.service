@@ -6,11 +6,11 @@ Wants=nio-kanban.service
 [Service]
 Type=simple
 WorkingDirectory=%h/Projects/NIO
-EnvironmentFile=%h/.config/nio/nio.env
+EnvironmentFile=%h/.config/nio/kanban.env
 ExecStart=%h/Projects/NIO/.venv/bin/python -m world_bridge
 Restart=on-failure
 RestartSec=3
-# Loopback-Bindung; NIO_WORLD_TOKEN kommt aus nio.env (E2). Static-Dir = P3-Build.
+# Loopback-Bindung; NIO_WORLD_TOKEN kommt aus kanban.env (E2). Static-Dir = P3-Build.
 Environment=NIO_WORLD_STATIC_DIR=%h/Projects/AQ-twin-city/client/dist
 
 [Install]

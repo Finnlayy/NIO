@@ -1,9 +1,12 @@
 """FastMCP-kompatible World-Tools (T7) ueber Standard-MCP-JSON-RPC
 (initialize / tools/list / tools/call) — dependency-frei, wie kanban mcp_shim."""
 from __future__ import annotations
-from typing import Any, Callable
-from .state import StateStore
+
+from collections.abc import Callable
+from typing import Any
+
 from .events import CityEvent
+from .state import StateStore
 
 TOOL_DEFS = {
     "world_register_district": ["world_id", "district_id", "district_type"],

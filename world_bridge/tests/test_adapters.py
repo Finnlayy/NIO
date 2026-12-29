@@ -1,6 +1,7 @@
 import pytest
+
 from world_bridge.adapters import WorldAdapter
-from world_bridge.events import CityEvent
+
 
 class FakeClient:
     def __init__(self, workers=None, tasks=None, approvals=None):
@@ -12,7 +13,9 @@ class FakeClient:
     async def get_tasks(self, board_id=None):
         return [t for t in self.tasks if not board_id or t.get("board_id")==board_id]
     async def get_approvals(self): return self.approvals
-    async def create_task(self, body): self.created.append(body); return {"id":"t-new",**body}
+    async def create_task(self, body):
+        self.created.append(body)
+        return {"id":"t-new",**body}
     async def transition_task(self, tid, target, reason=""): return {"id":tid,"status":target}
     async def resolve_approval(self, gid, action): return {"id":gid,"action":action}
 

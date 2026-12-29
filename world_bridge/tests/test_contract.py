@@ -1,7 +1,7 @@
-from world_bridge.spec import load_spec, validate_spec, validate_event
-from world_bridge.events import CityEvent
-from world_bridge.state import StateStore
 from world_bridge import mapping as M
+from world_bridge.events import CityEvent
+from world_bridge.spec import load_spec, validate_event, validate_spec
+from world_bridge.state import StateStore
 
 SPEC=load_spec()
 
@@ -23,7 +23,7 @@ def test_all_event_types_contract():
         assert validate_event(SPEC, ev.to_dict())==[], ev.type
 
 def test_snapshot_contract():
-    st=StateStore().get("live")
+    StateStore().get("live")
     snap={"agents":[],"districts":[],"gates":[],"orb":{"state":"idle"},"commit_stand":"abc"}
     ev=CityEvent("world_snapshot","live",snap,1)
     assert validate_event(SPEC, ev.to_dict())==[]

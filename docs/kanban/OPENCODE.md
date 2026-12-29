@@ -37,7 +37,6 @@ Die lokale Konfiguration (`~/.config/nio/nio.env`, Rechte 600) braucht:
 ```
 NIO_KANBAN_OPENCODE_IMAGE=nio-opencode-worker:latest
 NIO_KANBAN_OPENCODE_NETWORK=nio-opencode-model
-NIO_KANBAN_OPENCODE_TIMEOUT_S=600
 NIO_KANBAN_DOCKER_NO_NEW_PRIVILEGES=0   # Snap-Docker: exec scheitert sonst auch ohne Setuid
 FREELLMAPI_KEY=<Key, nie ins Repo>
 NIO_KANBAN_SECRET_ALLOWLIST=FREELLMAPI_KEY
@@ -69,7 +68,7 @@ Der Worker braucht ein Git-Repo im Arbeitsverzeichnis. Die Aufgabe ändert eine 
 2. Aufgabe im Kanban anlegen, z. B. „Datei `docs/test.txt` mit einer Zeile ergänzen und committen“.
 3. Ergebnis prüfen: `result.json` enthält `status: completed`, `committed: true` und `head_before != head_after`.
 4. Push-Versuch: `git push` ist per Berechtigung gesperrt. Im Protokoll taucht die Ablehnung auf, der Commit bleibt lokal.
-5. Timeout: `NIO_KANBAN_OPENCODE_TIMEOUT_S=5` setzen, eine lange Aufgabe starten. Ergebnis: `reason: opencode_timeout`.
+5. Timeout: `NIO_KANBAN_TASK_DEADLINE_S=5` setzen, eine lange Aufgabe starten. Ergebnis: Abbruch mit `deadline exceeded`, der Zwischenstand bleibt als `kanban/rejected/<run_id>`. Ohne diese Variable gibt es keine Frist.
 
 Der Schritt 1 wird heute nicht automatisch erledigt. Das ist ein offener Punkt.
 

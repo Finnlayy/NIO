@@ -1,10 +1,11 @@
 """P4 E2E (U20+U21): Gate-Klick -> resolve_gate; Wetter/Twin-View getrennt;
 offline nur Orb idle (D2); divergence_diff + Commit-Stand je Welt."""
 import pytest
-from world_bridge.bridge import Bridge
+
 from world_bridge.adapters import WorldAdapter
-from world_bridge.router import CommandError
+from world_bridge.bridge import Bridge
 from world_bridge.divergence import compute_divergence
+from world_bridge.router import CommandError
 from world_bridge.tests.test_adapters import FakeClient
 
 

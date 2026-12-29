@@ -4,6 +4,7 @@
 No duplicate agent orchestration, no direct Limb invocation, no live trading.
 """
 from __future__ import annotations
+
 import argparse
 import json
 import os
@@ -16,8 +17,8 @@ READ_ONLY = frozenset({'sys.ping','sys.echo','toolbox.ping','toolbox.describe','
 
 def registry(root: Path) -> tuple[dict,dict]:
     o=json.loads((root/'protocol'/'operations.json').read_text(encoding='utf-8'))['operations']
-    l=json.loads((root/'limbs'/'registry.json').read_text(encoding='utf-8'))['limbs']
-    return o,l
+    limbs=json.loads((root/'limbs'/'registry.json').read_text(encoding='utf-8'))['limbs']
+    return o,limbs
 
 
 def allowed(root: Path) -> dict:

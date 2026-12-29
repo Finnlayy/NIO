@@ -59,7 +59,8 @@ Das System wird ausschließlich über `NIO_KANBAN_*` Umgebungsvariablen konfigur
 | `NIO_KANBAN_HEARTBEAT_S` | Worker Heartbeat Intervall | `5.0` |
 | `NIO_KANBAN_HEARTBEAT_TTL_S`| Worker Heartbeat TTL | `20.0` |
 | `NIO_KANBAN_REAPER_GRACE_S` | Zeit bis Reaper aufräumt | `30.0` |
-| `NIO_KANBAN_TASK_DEADLINE_S`| Maximaldauer eines Tasks | `900.0` |
+| `NIO_KANBAN_TASK_DEADLINE_S`| Ausdrückliche Frist je Task. Ohne Vorgabe (oder `0`) wird die Zeit gemessen, nicht begrenzt | keine |
+| `NIO_KANBAN_SAFETY_NET_S` | Zombie-Schutz ohne Frist: Task wird blockiert statt neu gestartet, der Zwischenstand bleibt als `kanban/rejected/<run_id>`. `0` = aus | `3600.0` |
 | `NIO_KANBAN_STOP_GRACE_S` | Grace-Period für Worker Stop | `10.0` |
 | `NIO_KANBAN_MAX_CONCURRENT` | Max parallele Worker | `1` |
 | `NIO_KANBAN_BREAKER_THRESHOLD`| Failures vor Circuit Break | `3` |
@@ -67,11 +68,12 @@ Das System wird ausschließlich über `NIO_KANBAN_*` Umgebungsvariablen konfigur
 | `NIO_KANBAN_SELF_REPAIR`| Selbstreparatur; `0` = Fehler nur erkennen und anzeigen | `1` |
 | `NIO_KANBAN_META_BREAKER`| Zahl verschiedener offener Fehler, ab der die Selbstreparatur anhält | `2` |
 | `NIO_KANBAN_GATE_SCRIPT` | Sandbox-Gate vor dem Merge eines Worker-Branches (`--live-repo` = `workspace_repo`). Code rot: Retry; Umgebung/Policy/Skript fehlt: Task blockiert. Nicht gemergte Arbeit bleibt als `kanban/rejected/<run_id>` | `tools/selfcode/sandbox_gate.py` |
-| `NIO_KANBAN_GATE_TIMEOUT_S` | Hartes Timeout des Gates (Ablauf: kein Merge) | `120.0` |
+| `NIO_KANBAN_GATE_TIMEOUT_S` | Hartes Timeout des Gates (Ablauf: kein Merge); das Gate selbst bekommt 10 s weniger | `900.0` |
 | `NIO_KANBAN_WORKSPACE` | Workspace Verzeichnis | `workspace/kanban` |
 | `NIO_OBSIDIAN_VAULT` | Obsidian Vault Verzeichnis | `workspace/obsidian` |
 | `NIO_KANBAN_SECRET_ALLOWLIST`| Erlaubte Secrets | `""` |
 | `NIO_KANBAN_API_TOKEN` | Bearer Token für API | `""` |
+| `NIO_KANBAN_APOLLO_TOKEN` | Eingeschränktes Token für Apollo (nur UI-Routen) | `""` |
 | `NIO_KANBAN_API_HOST` | Host für FastAPI | `127.0.0.1` |
 | `NIO_KANBAN_API_PORT` | Port für FastAPI | `8740` |
 | `NIO_KANBAN_SANDBOX_API_URL`| API URL (von innen erreichbar) | `http://host.docker.internal:8740` |
@@ -103,7 +105,7 @@ Die "Seele" eines Workers (System Prompt und Anweisungen) liegt in `SOUL.md`. Je
 ## API-Routen
 
 Präfix: `/api/v1`
-Authentifizierung: Operator-Routen verlangen `Authorization: Bearer <NIO_KANBAN_API_TOKEN>` (falsches Token: `401`). Ist auf dem Server kein `NIO_KANBAN_API_TOKEN` gesetzt, antworten sie mit `503`. `POST /kanban/tools/{name}` akzeptiert ausschliesslich das kurzlebige Task-Token des Workers (`403`, wenn der Task nicht zum Token gehoert).
+Authentifizierung: Operator-Routen verlangen `Authorization: Bearer <NIO_KANBAN_API_TOKEN>` (falsches Token: `401`). Ist auf dem Server kein `NIO_KANBAN_API_TOKEN` gesetzt, antworten sie mit `503`. `NIO_KANBAN_APOLLO_TOKEN` gilt nur für `GET/POST /kanban/boards`, `GET/POST /kanban/tasks`, `GET/POST /workers`, `POST/DELETE /kanban/stop` und `POST /approvals/issue`; alle anderen Operator-Routen antworten darauf mit `401`. `POST /kanban/tools/{name}` akzeptiert ausschliesslich das kurzlebige Task-Token des Workers (`403`, wenn der Task nicht zum Token gehoert).
 
 - `GET /kanban/boards`
 - `POST /kanban/boards`

@@ -6,6 +6,10 @@ Zuerst lesen, gilt für alle Agenten: @AGENTS.md
 
 Docs, comments, commit messages and CLI output in this repo are written in **German**; match that when editing. Entry point for documentation: `docs/INDEX.md`.
 
+## Verbindlicher Arbeitsmodus
+
+Die projektweite Regel **NIO entwickelt NIO (Selfcode-first)** in [AGENTS.md](AGENTS.md) ist vor jedem Entwicklungsauftrag zu lesen und anzuwenden. Sie ist die gemeinsame, maßgebliche Arbeitsanweisung für externe Agenten und unterscheidet Auftraggeber von ausführenden Hermes-Workern. Diese Regeln hier ergänzen sie; sie ersetzen sie nicht.
+
 ## Several stacks in one repo
 
 The repo holds independent systems that share neither runtime nor data model (see `docs/ARCHITECTURE.md`). Know which one you are in before changing anything:

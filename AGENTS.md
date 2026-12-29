@@ -4,6 +4,17 @@ Anleitung für jeden Agenten, der in diesem Repo arbeitet, egal welches Werkzeug
 Doku, Kommentare, Commits und CLI-Ausgaben sind **deutsch**, Bezeichner im Code englisch.
 Einstieg in die Doku: `docs/INDEX.md`.
 
+## Verbindlicher Arbeitsmodus: NIO entwickelt NIO (Selfcode-first)
+
+**NIO ist das gemeinsame Projekt und der ausführende Orchestrator.** Externe Assistenten (ChatGPT/Codex, Claude Code, Cursor, AI Studio und andere) sind Auftraggeber, Koordinatoren und Prüfer. Sie sollen NIO nicht bei jedem Auftrag durch eine eigene Implementierung umgehen. Ziel ist, dass NIO durch seine tatsächlichen Entwicklungsaufträge Kompetenzen und Erfahrungen aufbaut.
+
+1. **Projektidentität und Bestand zuerst.** Im existierenden Checkout von `Finnlayy/NIO` arbeiten; Root, Remote, aktuellen Branch, Commit und Arbeitsbaum prüfen. Vorhandene Aufträge, Implementierungen, Vault-Wissen und Dokumentation durchsuchen. Keine neuen Repositories, parallelen Projektkopien, Boards, Wissensdatenbanken oder Orchestratoren anlegen, wenn das bestehende System nutzbar ist. Keine fremden/uncommitteten Änderungen überschreiben, keine ungeprüften Branch-Merges. Veraltete Notebook-/Chat-Stände sind keine Aussage über den aktuellen Git- oder Laufzeitstand.
+2. **Implementierung an NIO übergeben.** Für Entwicklungs-, Reparatur- und Integrationsaufträge den bestehenden Hermes-Kanban-Stack nutzen (siehe [docs/KANBAN.md](docs/KANBAN.md)). Vorhandenes Board und Task suchen; vorhandenen Task weiterführen statt duplizieren. Falls neu nötig, einen Task mit Ziel, Referenzen, Abnahmekriterien, betroffenen Komponenten und dem tatsächlichen NIO-Checkout als `workspace_repo` anlegen. Den zuständigen fähigen NIO-Worker über den Dispatcher ausführen lassen; nicht selbst denselben Code parallel schreiben. Der tatsächlich im Hermes-Worker-Kontext ausgeführte Agent implementiert den zugewiesenen Task im bereitgestellten Worktree; er delegiert denselben Task nicht erneut an Hermes.
+3. **Den realen Ausführungspfad benutzen.** Auf dem NIO-Host im vorhandenen Repo zuerst `python3 -m orchestrator kanban board list`, `python3 -m orchestrator kanban task list` und `python3 -m orchestrator kanban worker list` prüfen. Bei Bedarf Task mit `python3 -m orchestrator kanban task create --board <id> --title "<Ziel>" --description "<Auftrag und Abnahme>" --repo "<bestehender NIO-Checkout>"` in den bestehenden Store aufnehmen. Den bereits laufenden Dispatcher nutzen; bei bewusst manuellem Betrieb `python3 -m orchestrator kanban tick --wait` und `task show <id>` verwenden (vollständige CLI-Syntax: docs/KANBAN.md). Alternativ die vorhandene authentifizierte Kanban-API nutzen. Die Legacy-TS-API auf Port 4000 allein ist kein Nachweis eines ausführenden Coding-Workers. Keine zweite lokale Runtime mit leerem Store als Ersatz für den laufenden NIO-Host aufsetzen.
+4. **Gate, Integration und Lernen gehören zum selben Auftrag.** Der vorhandene Dispatcher kontrolliert Worktree, Tests und Merge über `tools/selfcode/sandbox_gate.py`. Gate-, Policy-, Freigabe- oder Integrationsfehler nicht umgehen. Die Worker-Erfahrung (Ergebnis, Ursache, wiederverwendbare Lösung, Tests, Fehler und Lessons) über die vorhandenen `experience.json`-/History-/Obsidian-Vault-Pfade und Audit-Ledger speichern; die endgültige Gate-/Merge-Entscheidung darf nicht durch einen vorläufigen Worker-Erfolg ersetzt werden. Vor nachfolgenden ähnlichen Tasks vorhandene Lessons abrufen und anwenden. Keine neuen Speichersysteme als Ersatz.
+5. **Artefakt statt Chat-Only-Audit.** Fortschritt nur mit prüfbarem, dauerhaftem Ergebnis melden: bestehende Task-/Run-ID, Commit/Branch bzw. exportierbarer Patch, Gate-/Testergebnis, gespeicherte Experience mit Pfad oder ID, konkrete offene Blocker. Bei rein lesender Analyse den Befund als dauerhaftes, exportierbares Artefakt im bestehenden Projekt/Auftrag festhalten. Keine Fertigmeldung ohne Nachweis. Keine endlosen Reports ohne anschließenden Ausführungsauftrag.
+6. **Fail-closed bei fehlendem Zugang.** Ist die tatsächliche NIO-Runtime, das bestehende Board, ein geeigneter Worker oder geschützter Pfad nicht zugänglich, den konkreten Blocker dokumentieren und den Auftrag nicht als erledigt ausgeben. Nicht heimlich einen Ersatz bauen oder extern direkt implementieren. Nur wenn der Nutzer ausdrücklich eine direkte externe Änderung beauftragt oder eine durch die geltende Policy zwingend menschlich freizugebende Änderung autorisiert, darf diese außerhalb des normalen Workerpfads bearbeitet werden. Sicherheits-Gates, Freigaben und bestehende Schutzregeln bleiben unverändert.
+
 ## 1. Was NIO ist
 
 NIO (gesprochen auch „Neo") ist ein **Betriebssystem für Agenten**: lokal, ein Operator (Finn), fail-closed.
@@ -32,6 +43,8 @@ Noch offen (Stand `c3d4102`). Prüfe den Code, bevor du dich darauf verlässt, u
 5. Lehren aus früheren Läufen erreichen den nächsten Lauf nicht. Ausnahme: der Fehlertext beim Probelauf (`docs/KANBAN.md`, Fehlermatrix).
 
 ## 3. Wenn eine Fähigkeit fehlt
+
+Das ist die Arbeit des ausführenden Workers. Externe Agenten übergeben sie zuerst an NIO (Verbindlicher Arbeitsmodus, oben).
 
 1. **Suchen.** `toolbox.search`, `limbs/registry.json`, `protocol/operations.json`, `docs/knowledge/`, dann `rg`.
 2. **Lücke benennen.** Ein Satz: welche Operation fehlt, welche Eingabe, welches Ergebnis.

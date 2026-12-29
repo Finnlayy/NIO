@@ -12,8 +12,8 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from core.learning.risk_guards import RiskGuardEngine  # noqa: E402
-from core.policy_bridge import (  # noqa: E402
+from core.learning.risk_guards import RiskGuardEngine
+from core.policy_bridge import (
     CODE_GATE_ERROR,
     CODE_NO_GATE,
     CODE_UNKNOWN_OPERATION,
@@ -33,7 +33,7 @@ from core.policy_bridge import (  # noqa: E402
     PolicyVerdict,
     plan_digest,
 )
-from core.self_modification_safety import SelfModificationSafety  # noqa: E402
+from core.self_modification_safety import SelfModificationSafety
 
 SAFE_PLAN = {
     "plan_id": "plan_safe",

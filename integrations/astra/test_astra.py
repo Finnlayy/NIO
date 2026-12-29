@@ -2,13 +2,16 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from build import PLUGINS, generate
+
+from build import generate
 from nio_adapter import allowed, run
+
 
 class PluginTests(unittest.TestCase):
     def test_ten_independent_packages(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root=Path(tmp);generate(root)
+            root=Path(tmp)
+            generate(root)
             manifests=list(root.glob('astra-*/plugin.json'))
             self.assertEqual(len(manifests),10)
             for f in manifests:
@@ -17,7 +20,9 @@ class PluginTests(unittest.TestCase):
 
     def test_adapter_fail_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root=Path(tmp);(root/'protocol').mkdir();(root/'limbs').mkdir()
+            root=Path(tmp)
+            (root/'protocol').mkdir()
+            (root/'limbs').mkdir()
             (root/'protocol'/'operations.json').write_text(json.dumps({'operations':{
                 'sys.echo':{'risk':'none','requires_elevation':'none','implemented_by':['echo']},
                 'trading.backtest_run':{'risk':'write','requires_elevation':'none','implemented_by':['trading']}}}))
@@ -28,4 +33,5 @@ class PluginTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 run(root,'trading.backtest_run',{},'trade!')
 
-if __name__=='__main__':unittest.main()
+if __name__=='__main__':
+    unittest.main()
