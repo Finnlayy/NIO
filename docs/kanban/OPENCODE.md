@@ -24,18 +24,13 @@ docker build -t nio-model-relay:latest docker/model-relay
 # Internes Netz ohne Ausgang
 docker network create --internal nio-opencode-model
 
-# Relay: im Standard-Bridge-Netz starten, danach ins interne Netz und ins Netz von FreeLLMAPI hängen
+# Relay: im Standard-Bridge-Netz starten, danach ins interne Netz hängen
 docker run -d --name nio-model-relay --restart unless-stopped \
   --add-host host.docker.internal:host-gateway \
-  -e NIO_RELAY_ROUTES="3001=freellmapi-freellmapi-1:3001,11434=host.docker.internal:11434" \
+  -e NIO_RELAY_ROUTES="3001=host.docker.internal:3001,11434=host.docker.internal:11434" \
   nio-model-relay:latest
 docker network connect --alias nio-model-relay nio-opencode-model nio-model-relay
-docker network connect freellmapi_default nio-model-relay
 ```
-
-`freellmapi_default` ist das Compose-Netz des Containers `freellmapi-freellmapi-1`. Heißt es anders:
-`docker inspect -f '{{json .NetworkSettings.Networks}}' freellmapi-freellmapi-1`. So bleibt FreeLLMAPI auf dem
-Host an `127.0.0.1` gebunden und ist nicht im LAN erreichbar.
 
 Die lokale Konfiguration (`~/.config/nio/nio.env`, Rechte 600) braucht:
 
@@ -47,16 +42,21 @@ FREELLMAPI_KEY=<Key, nie ins Repo>
 NIO_KANBAN_SECRET_ALLOWLIST=FREELLMAPI_KEY
 ```
 
+## Weg zu den Modellen
+
+FreeLLMAPI (3001) und Ollama (11434) hören auf dem Host nur auf `127.0.0.1`. Der Relay erreicht sie über einen
+Forwarder auf dem Docker-Gateway: `172.17.0.1:3001|11434` leitet an `127.0.0.1` weiter. Auf dem NIO-Rechner ist das
+der Dienst `nio-model-forwarder.service`. Er liegt nicht im Repo. Fehlt er, meldet der Relay `Ziel nicht erreichbar`.
+
 ## Modellwahl
 
-Vorgabe ist `freellmapi/auto`: FreeLLMAPI wählt den Anbieter und weicht bei einem Limit auf den nächsten aus.
-Das Gateway braucht mindestens einen Anbieter-Schlüssel mit einem Modell, das Werkzeugaufrufe beherrscht.
-Der Provider `groq` ist aus dem Worker-Netz nicht erreichbar, weil es keinen Internet-Ausgang hat.
+Vorgabe ist `freellmapi/auto`: FreeLLMAPI wählt den Anbieter und weicht bei Ausfall oder Limit auf den nächsten aus.
 
-## Ollama über den Relay
-
-Ollama (11434) muss für den Relay auf `172.17.0.1` erreichbar sein (`OLLAMA_HOST` oder ein Host-Forwarder).
-Hört der Dienst nur auf `127.0.0.1`, meldet der Relay `Ziel nicht erreichbar`.
+- Der Provider `groq` ist aus dem Worker-Netz nicht erreichbar, weil es keinen Internet-Ausgang hat.
+- Ein fest eingestelltes Modell kann nur einen nutzbaren Anbieter haben. `freellmapi/gpt-oss-120b` scheiterte, weil dem
+  einzigen Anbieter die Anfrage zu groß war. OpenCode wiederholt das endlos und beendet sich nicht.
+- `auto` kann auf ein reines Prüfmodell treffen (`llama-prompt-guard`, `gpt-oss-safeguard`). Kommt das vor, diese
+  Modelle in FreeLLMAPI aus der aktiven Fallback-Kette nehmen.
 
 ## Berechtigungen (`config/opencode/opencode.json`)
 
@@ -82,4 +82,14 @@ Der Schritt 1 wird heute nicht automatisch erledigt. Das ist ein offener Punkt.
 - `pytest tests/test_kanban_*.py tests/test_llm_worker.py`: 97 bestanden, 8 übersprungen.
 - `docker build docker/opencode-worker`: Exit 0, Image 1,92 GB. Im Container: git 2.47.3, opencode 1.19.6, Python 3.12.16, keine Setuid-Dateien.
 - Im internen Netz: Relay → Dummy-Ziel HTTP 200. Internet und `host.docker.internal:8740` blockiert.
-- Nicht verifiziert: echter Modelllauf mit Ollama oder freellmapi, Testaufgabe im Kanban-Lauf.
+
+## Verifiziert (2026-12-29, NIO-Rechner)
+
+Kleiner Fehler in einem Wegwerf-Repo, OpenCode 1.19.6 im Worker-Image und Worker-Netz, je drei Läufe:
+
+| Modell | Behoben, Test grün, committet | Dauer |
+|---|---|---|
+| `freellmapi/auto` | 3 von 3 | 57 bis 159 s |
+| `freellmapi/gpt-oss-120b` | 0 von 3 | je nach 610 s abgebrochen |
+
+- Nicht verifiziert: Testaufgabe im Kanban-Lauf.
