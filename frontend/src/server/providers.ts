@@ -1,20 +1,22 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-interface ProviderDefinition { id: string; name: string; secret: string; aliases?: string[]; endpoint: string; model: string; modelEnv: string; protocol: string }
+interface ProviderDefinition { id: string; name: string; secret: string; aliases?: string[]; endpoint: string; model: string; modelEnv: string; protocol: string; explicitOnly?: boolean }
 async function catalogue(): Promise<ProviderDefinition[]> {
   const root = process.env.NIO_REPO_ROOT || resolve(process.cwd(), "..");
   return JSON.parse(await readFile(resolve(root, "orchestrator/provider_catalog.json"), "utf8"));
 }
 import { secretEnvironment } from "./secretManager";
 
-export type ProviderState = "missing_secret" | "model_missing" | "unchecked" | "ready" | "auth_failed" | "rate_limited" | "upstream_error" | "invalid_response" | "network_error" | "timeout" | "configuration_error";
+export type ProviderState = "missing_secret" | "model_missing" | "unchecked" | "ready" | "auth_failed" | "rate_limited" | "credits_exhausted" | "upstream_error" | "invalid_response" | "network_error" | "timeout" | "configuration_error";
 export interface ProviderStatus {
   id: string; name: string; configured: boolean; model: string;
   status: ProviderState; checkedAt?: string; latencyMs?: number; httpStatus?: number;
 }
 export interface ProviderConfig {
   id: string; name: string; key: string; endpoint: string; model: string; protocol: string;
+  /** Nie stillschweigend als Serverstandard waehlen, nur wenn ausdruecklich benannt. */
+  explicitOnly?: boolean;
 }
 export interface Message { role: "system" | "user" | "assistant"; content: string }
 export interface Completion {
@@ -45,7 +47,7 @@ export async function providerConfigs(): Promise<ProviderConfig[]> {
     }
     return { id: provider.id, name: provider.name, key, endpoint,
       model: env[provider.modelEnv]?.trim() || (provider.id === env.NIO_LLM_PROVIDER ? env.APOLLO_MODEL?.trim() : "") || provider.model,
-      protocol: provider.protocol };
+      protocol: provider.protocol, explicitOnly: provider.explicitOnly === true };
   });
 }
 function fingerprint(config: ProviderConfig): string {
@@ -78,7 +80,7 @@ export async function selectProvider(id?: string, endpoint?: string): Promise<Pr
     return found ? { ...found, endpoint: target.href } : undefined;
   }
   if (env.NIO_LLM_PROVIDER) return configs.find((p) => p.id === env.NIO_LLM_PROVIDER);
-  return configs.find((p) => p.key);
+  return configs.find((p) => p.key && !p.explicitOnly);
 }
 function redact(text: string, configs: ProviderConfig[]): string {
   return configs.reduce((value, p) => p.key ? value.split(p.key).join("[REDACTED]") : value, text);
@@ -110,7 +112,7 @@ export async function complete(config: ProviderConfig, messages: Message[], maxT
       signal: AbortSignal.timeout(20_000), redirect: "error", cache: "no-store" });
     if (!response.ok) {
       return save({ ...base, ok: false, text: "", httpStatus: response.status,
-        error: [401, 403].includes(response.status) ? "auth_failed" : response.status === 429 ? "rate_limited" : "upstream_error" });
+        error: [401, 403].includes(response.status) ? "auth_failed" : response.status === 429 ? "rate_limited" : response.status === 402 ? "credits_exhausted" : "upstream_error" });
     }
     const raw = await response.text();
     let text: unknown;

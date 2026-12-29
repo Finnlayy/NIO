@@ -39,7 +39,7 @@ def llm_worker_environment(allowlist: Sequence[str], *, provider_id: str = "", e
     catalog = json.loads(Path(__file__).with_name("provider_catalog.json").read_text())
     selected = provider_id or source.get("NIO_LLM_PROVIDER", "")
     provider = next((p for p in catalog if p["id"] == selected), None) if selected else next(
-        (p for p in catalog if any(source.get(n, "").strip() for n in [p["secret"], *p.get("aliases", [])])), None)
+        (p for p in catalog if not p.get("explicitOnly") and any(source.get(n, "").strip() for n in [p["secret"], *p.get("aliases", [])])), None)
     if not provider:
         return {"NIO_LLM_ERROR": "no_provider_configured"}
     names = [provider["secret"], *provider.get("aliases", [])]

@@ -85,6 +85,31 @@ Der Key wird über die Endpoint-URL gewählt (siehe [`API.md`](API.md)):
 `OPENROUTER_API_KEY` · `GROQ_API_KEY` · `GOOGLE_API_KEY` ·
 `MISTRAL_API_KEY` · `CEREBRAS_API_KEY`
 
+### Arena API
+
+Arena ([platform.arena.ai](https://platform.arena.ai/docs/api)) steht als `arena` in
+`orchestrator/provider_catalog.json`, aber nie als Serverstandard: Der Eintrag
+`explicitOnly` verlangt, dass Provider-ID, `NIO_LLM_PROVIDER` oder `provider: arena`
+im SOUL den Dienst ausdrücklich nennen. Ein vorhandener Schlüssel allein genügt nicht.
+
+| Variable | Bedeutung |
+|---|---|
+| `ARENA_API_KEY` | Schlüssel, nur serverseitig. Für Worker zusätzlich in `NIO_KANBAN_SECRET_ALLOWLIST` |
+| `ARENA_MODEL` | Pflicht, kein Default. Ein benanntes Modell nehmen: `arena-auto` nennt das antwortende Modell nicht |
+
+- Die [Bedingungen](https://platform.arena.ai/terms) (Stand 16.12.2026) erlauben Arena, mit Ein- und Ausgaben Modelle zu trainieren. Keine Vault-, Trading- oder privaten Inhalte senden.
+- `credits_exhausted` (HTTP 402) heißt: Guthaben leer.
+- Ein automatisches Ausweichen auf Arena gibt es noch nicht. Zuerst wird gemessen.
+
+**Zeit bis zum ersten Token messen** (echte Anfragen, kann Kosten verursachen):
+
+```bash
+python3 scripts/measure_ttft.py --provider google --provider arena --runs 20
+```
+
+Das Skript schickt feste Testfragen abwechselnd an die genannten Provider und gibt
+Median, 95-%-Wert und Fehlerquote als JSON aus, ohne Schlüssel und Antworttexte.
+
 ### OpenManus (gesperrt)
 
 Einrichtung und Variablen stehen in [`OPENMANUS.md`](OPENMANUS.md). `FREELLMAPI_KEY` bleibt serverseitig und erscheint in keinem Log.

@@ -176,7 +176,7 @@ def _live_completion(soul: str, task: dict[str, Any], max_tokens: int = 64) -> d
             raise ValueError("invalid_response")
         return {"text": _redact_output(text.strip())[:12_000], "provider": provider, "model": model, "live": True}
     except urllib.error.HTTPError as error:
-        code = "auth_failed" if error.code in (401, 403) else "rate_limited" if error.code == 429 else "upstream_error"
+        code = "auth_failed" if error.code in (401, 403) else "rate_limited" if error.code == 429 else "credits_exhausted" if error.code == 402 else "upstream_error"
         raise ValueError(f"{code}: HTTP {error.code}") from None
     except (urllib.error.URLError, TimeoutError):
         raise ValueError("network_error_or_timeout") from None
