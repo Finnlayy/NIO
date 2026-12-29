@@ -1,6 +1,6 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "model": "groq/gpt-oss-120b",
+  "model": "freellmapi/auto",
   "autoupdate": false,
   "share": "disabled",
   "provider": {

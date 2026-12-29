@@ -7,7 +7,7 @@ Gilt für `runtime: opencode` im SOUL-Frontmatter. Andere Runtimes ändern sich 
 | Teil | Datei | Aufgabe |
 |---|---|---|
 | Aufruf | `orchestrator/kanban/worker_entry.py` (`_run_opencode`) | Startet `opencode run --format json --pure`, Zeitlimit, strukturierte Ausgabe |
-| Konfiguration | `config/opencode/opencode.json` | Provider Ollama und freellmapi über den Relay, Berechtigungen, Vault-MCP |
+| Konfiguration | `config/opencode/opencode.json` | Standardmodell `freellmapi/auto` (kostenlose Anbieter), Provider Ollama und freellmapi über den Relay, Berechtigungen, Vault-MCP |
 | Image | `docker/opencode-worker/Dockerfile` | git, Node, `opencode-ai@1.19.6` per npm (Snap-Version läuft im Container nicht) |
 | Relay | `docker/model-relay/` | Reicht nur Port 3001 (freellmapi) und 11434 (ollama) weiter |
 | Sandbox | `orchestrator/kanban/sandbox.py` | Nur für OpenCode: internes Netz, kein Host-Gateway, Mounts nur lesend |
@@ -24,13 +24,18 @@ docker build -t nio-model-relay:latest docker/model-relay
 # Internes Netz ohne Ausgang
 docker network create --internal nio-opencode-model
 
-# Relay: im Standard-Bridge-Netz starten, danach ins interne Netz hängen
+# Relay: im Standard-Bridge-Netz starten, danach ins interne Netz und ins Netz von FreeLLMAPI hängen
 docker run -d --name nio-model-relay --restart unless-stopped \
   --add-host host.docker.internal:host-gateway \
-  -e NIO_RELAY_ROUTES="3001=host.docker.internal:3001,11434=host.docker.internal:11434" \
+  -e NIO_RELAY_ROUTES="3001=freellmapi-freellmapi-1:3001,11434=host.docker.internal:11434" \
   nio-model-relay:latest
 docker network connect --alias nio-model-relay nio-opencode-model nio-model-relay
+docker network connect freellmapi_default nio-model-relay
 ```
+
+`freellmapi_default` ist das Compose-Netz des Containers `freellmapi-freellmapi-1`. Heißt es anders:
+`docker inspect -f '{{json .NetworkSettings.Networks}}' freellmapi-freellmapi-1`. So bleibt FreeLLMAPI auf dem
+Host an `127.0.0.1` gebunden und ist nicht im LAN erreichbar.
 
 Die lokale Konfiguration (`~/.config/nio/nio.env`, Rechte 600) braucht:
 
@@ -42,16 +47,16 @@ FREELLMAPI_KEY=<Key, nie ins Repo>
 NIO_KANBAN_SECRET_ALLOWLIST=FREELLMAPI_KEY
 ```
 
-## Bekannte Lücke: Relay erreicht die Modelle nicht
+## Modellwahl
 
-Ollama (11434) und freellmapi (3001) hören nur auf `127.0.0.1`. Der Relay-Container erreicht sie
-über das Gateway `172.17.0.1` nicht. Der Test zeigt `Ziel nicht erreichbar`. Die Isolation funktioniert,
-die Weiterleitung zu den echten Diensten nicht. Zwei Wege:
+Vorgabe ist `freellmapi/auto`: FreeLLMAPI wählt den Anbieter und weicht bei einem Limit auf den nächsten aus.
+Das Gateway braucht mindestens einen Anbieter-Schlüssel mit einem Modell, das Werkzeugaufrufe beherrscht.
+Der Provider `groq` ist aus dem Worker-Netz nicht erreichbar, weil es keinen Internet-Ausgang hat.
 
-1. Die Dienste auf `172.17.0.1` oder `0.0.0.0` binden (`OLLAMA_HOST`, Compose des freellmapi). Erfordert einen Neustart.
-2. Einen kleinen Host-Forwarder auf `172.17.0.1:3001|11434` einrichten, der zu `127.0.0.1` weiterleitet. Dauerhafter Dienst, braucht Freigabe.
+## Ollama über den Relay
 
-Bis dahin liefert der Worker keine Modellantwort. Der Netzschutz ist davon unabhängig geprüft.
+Ollama (11434) muss für den Relay auf `172.17.0.1` erreichbar sein (`OLLAMA_HOST` oder ein Host-Forwarder).
+Hört der Dienst nur auf `127.0.0.1`, meldet der Relay `Ziel nicht erreichbar`.
 
 ## Berechtigungen (`config/opencode/opencode.json`)
 
