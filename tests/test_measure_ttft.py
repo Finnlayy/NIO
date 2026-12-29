@@ -1,53 +1,54 @@
-"""TTFT-Messung gegen einen lokalen Streaming-Server, kein Beleg fuer echte Provider."""
+"""TTFT-Messung mit gefaelschtem Opener und gefaelschter Uhr: kein Netz, kein Beleg fuer echte Provider."""
 from __future__ import annotations
 
 import contextlib
+import email.message
+import http.client
 import io
 import json
 import os
-import threading
-import time
 import unittest
+import urllib.error
 from collections.abc import Iterator
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
 from unittest import mock
 
 from scripts import measure_ttft
 
 KEY = "ttft-fixture-credential"
+ROLE = b'data: {"choices":[{"delta":{"role":"assistant"}}]}\n'
+TEXT = b'data: {"choices":[{"delta":{"content":"OK"},"finish_reason":null}]}\n'
+STOP = b'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n'
+DONE = b"data: [DONE]\n"
 
 
-@contextlib.contextmanager
-def _server(status: int = 200, delay_s: float = 0.0, content: bool = True) -> Iterator[tuple[str, list[dict]]]:
-    requests: list[dict] = []
+class FakeTransport:
+    """Ersetzt Opener und Uhr. ``stream`` besteht aus Zeilen, Wartezeiten (float) und Fehlern."""
 
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *_args: object) -> None:
-            pass
+    def __init__(self, *stream: bytes | float | Exception, status: int = 200) -> None:
+        self.stream, self.status, self.now = stream, status, 100.0
+        self.requests: list[Any] = []
 
-        def do_POST(self) -> None:
-            requests.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
-            self.send_response(status)
-            self.end_headers()
-            if status != 200:
-                return
-            with contextlib.suppress(OSError):
-                self.wfile.write(b'data: {"choices":[{"delta":{"role":"assistant"}}]}\n\n')
-                self.wfile.flush()
-                time.sleep(delay_s)
-                if content:
-                    self.wfile.write(b'data: {"choices":[{"delta":{"content":"OK"}}]}\n\n')
-                self.wfile.write(b"data: [DONE]\n\n")
+    def perf_counter(self) -> float:
+        return self.now
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"127.0.0.1:{server.server_port}", requests
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join()
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+    def open(self, request: Any, timeout: float) -> Any:
+        self.requests.append(request)
+        if self.status != 200:
+            raise urllib.error.HTTPError(request.full_url, self.status, "", email.message.Message(), io.BytesIO())
+        return contextlib.nullcontext(self._lines())
+
+    def _lines(self) -> Iterator[bytes]:
+        for part in self.stream:
+            if isinstance(part, float):
+                self.now += part
+            elif isinstance(part, Exception):
+                raise part
+            else:
+                yield part
 
 
 class MeasureTTFTTests(unittest.TestCase):
@@ -57,35 +58,45 @@ class MeasureTTFTTests(unittest.TestCase):
             code = measure_ttft.main([*argv, "--pause", "0"])
         return code, json.loads(out.getvalue()), out.getvalue()
 
-    def gateway_env(self, host: str) -> dict[str, str]:
-        return {"FREELLMAPI_KEY": KEY, "FREELLMAPI_MODEL": "fixture", "FREELLMAPI_HOST": host}
+    def measure(self, transport: FakeTransport, *argv: str) -> tuple[int, dict, str]:
+        with mock.patch.object(measure_ttft.urllib.request, "build_opener", return_value=transport), \
+                mock.patch.object(measure_ttft, "time", transport):
+            code, report, raw = self.run_main({"FREELLMAPI_KEY": KEY, "FREELLMAPI_MODEL": "fixture"}, "--provider", "freellm", *argv)
+        return code, report["providers"]["freellm"], raw
 
     def test_ttft_waits_for_visible_text_and_report_is_secret_free(self) -> None:
-        with _server(delay_s=0.1) as (host, requests):
-            code, report, raw = self.run_main(self.gateway_env(host), "--provider", "freellm", "--runs", "3")
+        transport = FakeTransport(0.2, ROLE, 0.3, TEXT, 0.5, STOP, DONE)
+        code, result, raw = self.measure(transport, "--runs", "3")
         self.assertEqual(code, 0)
-        self.assertEqual(len(requests), 3)
-        self.assertTrue(all(r["stream"] is True and r["max_tokens"] == 256 for r in requests))
-        result = report["providers"]["freellm"]
+        bodies = [json.loads(r.data) for r in transport.requests]
+        self.assertEqual(len(bodies), 3)
+        self.assertTrue(all(b["stream"] is True and b["max_tokens"] == 256 for b in bodies))
         self.assertEqual((result["ok"], result["errorRate"]), (3, 0.0))
-        self.assertGreaterEqual(result["ttftMs"]["median"], 95)
+        self.assertEqual((result["ttftMs"]["median"], result["totalMs"]["median"]), (500.0, 1000.0))
         self.assertNotIn(KEY, raw)
 
     def test_failures_are_counted_not_timed(self) -> None:
-        for status, expected in ((402, "credits_exhausted"), (429, "rate_limited"), (500, "upstream_error")):
-            with self.subTest(status=status), _server(status=status) as (host, _requests):
-                code, report, _raw = self.run_main(self.gateway_env(host), "--provider", "freellm", "--runs", "2")
-                self.assertEqual(code, 2)
-                self.assertEqual(report["providers"]["freellm"]["errors"], {expected: 2})
-                self.assertIsNone(report["providers"]["freellm"]["ttftMs"])
+        for status, expected in ((401, "auth_failed"), (402, "credits_exhausted"), (429, "rate_limited"), (500, "upstream_error")):
+            with self.subTest(status=status):
+                code, result, _raw = self.measure(FakeTransport(status=status), "--runs", "2")
+                self.assertEqual((code, result["errors"], result["ttftMs"]), (2, {expected: 2}, None))
 
-    def test_timeout_and_empty_answer(self) -> None:
-        with _server(delay_s=0.5) as (host, _requests):
-            _code, report, _raw = self.run_main(self.gateway_env(host), "--provider", "freellm", "--runs", "1", "--timeout", "0.1")
-        self.assertEqual(report["providers"]["freellm"]["errors"], {"timeout": 1})
-        with _server(content=False) as (host, _requests):
-            _code, report, _raw = self.run_main(self.gateway_env(host), "--provider", "freellm", "--runs", "1")
-        self.assertEqual(report["providers"]["freellm"]["errors"], {"invalid_response": 1})
+    def test_broken_streams_are_failures(self) -> None:
+        cases = {
+            "truncated": ((TEXT,), "incomplete_stream"),
+            "connection lost": ((TEXT, http.client.IncompleteRead(b"")), "network_error"),
+            "too slow": ((21.0, TEXT, DONE), "timeout"),
+            "no text": ((ROLE, STOP, DONE), "invalid_response"),
+            "not json": ((b"data: <html>\n",), "invalid_response"),
+        }
+        for name, (stream, expected) in cases.items():
+            with self.subTest(name):
+                code, result, _raw = self.measure(FakeTransport(*stream), "--runs", "1")
+                self.assertEqual((code, result["errors"]), (2, {expected: 1}))
+
+    def test_finish_reason_ends_a_stream_without_done(self) -> None:
+        code, _result, _raw = self.measure(FakeTransport(TEXT, STOP), "--runs", "1")
+        self.assertEqual(code, 0)
 
     def test_unconfigured_providers_send_nothing(self) -> None:
         with mock.patch.object(measure_ttft, "measure_once") as request:

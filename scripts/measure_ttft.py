@@ -10,6 +10,7 @@ Testfragen. Ausgegeben werden nur Zeiten und Fehlercodes, nie Schluessel oder An
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import math
 import statistics
@@ -67,6 +68,7 @@ def measure_once(config: dict[str, str], prompt: str, *, max_tokens: int, timeou
         headers={"Content-Type": "application/json", "Authorization": f"Bearer {config['NIO_LLM_API_KEY']}"})
     started = time.perf_counter()
     first: float | None = None
+    finished = False  # erst [DONE] oder finish_reason belegt eine vollstaendige Antwort
     try:
         with urllib.request.build_opener(_NoRedirect()).open(request, timeout=timeout_s) as response:
             for raw in response:
@@ -78,6 +80,7 @@ def measure_once(config: dict[str, str], prompt: str, *, max_tokens: int, timeou
                     continue
                 data = line[5:].strip()
                 if data == "[DONE]":
+                    finished = True
                     break
                 event = json.loads(data)
                 if event.get("error"):
@@ -85,6 +88,7 @@ def measure_once(config: dict[str, str], prompt: str, *, max_tokens: int, timeou
                 choices = event.get("choices") or [{}]
                 if first is None and (choices[0].get("delta") or {}).get("content"):
                     first = now
+                finished = finished or bool(choices[0].get("finish_reason"))
     except urllib.error.HTTPError as error:
         with error:
             return {"error": _http_error(error.code)}
@@ -92,10 +96,12 @@ def measure_once(config: dict[str, str], prompt: str, *, max_tokens: int, timeou
         return {"error": "timeout"}
     except urllib.error.URLError as error:
         return {"error": "timeout" if isinstance(error.reason, TimeoutError) else "network_error"}
-    except OSError:
+    except (OSError, http.client.HTTPException):
         return {"error": "network_error"}
     except (ValueError, AttributeError, TypeError, LookupError):
         return {"error": "invalid_response"}
+    if not finished:
+        return {"error": "incomplete_stream"}
     if first is None:
         return {"error": "invalid_response"}
     return {"ttft_ms": (first - started) * 1000, "total_ms": (time.perf_counter() - started) * 1000}
