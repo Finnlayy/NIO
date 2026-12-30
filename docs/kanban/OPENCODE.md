@@ -7,7 +7,7 @@ Gilt für `runtime: opencode` im SOUL-Frontmatter. Andere Runtimes ändern sich 
 | Teil | Datei | Aufgabe |
 |---|---|---|
 | Aufruf | `orchestrator/kanban/worker_entry.py` (`_run_opencode`) | Startet `opencode run --format json --pure`, Zeitlimit, strukturierte Ausgabe |
-| Konfiguration | `config/opencode/opencode.json` | Provider Ollama und freellmapi über den Relay, Berechtigungen, Vault-MCP |
+| Konfiguration | `config/opencode/opencode.json` | Standardmodell `freellmapi/auto` (kostenlose Anbieter), Provider Ollama und freellmapi über den Relay, Berechtigungen, Vault-MCP |
 | Image | `docker/opencode-worker/Dockerfile` | git, Node, `opencode-ai@1.19.6` per npm (Snap-Version läuft im Container nicht) |
 | Relay | `docker/model-relay/` | Reicht nur Port 3001 (freellmapi) und 11434 (ollama) weiter |
 | Sandbox | `orchestrator/kanban/sandbox.py` | Nur für OpenCode: internes Netz, kein Host-Gateway, Mounts nur lesend |
@@ -42,16 +42,21 @@ FREELLMAPI_KEY=<Key, nie ins Repo>
 NIO_KANBAN_SECRET_ALLOWLIST=FREELLMAPI_KEY
 ```
 
-## Bekannte Lücke: Relay erreicht die Modelle nicht
+## Weg zu den Modellen
 
-Ollama (11434) und freellmapi (3001) hören nur auf `127.0.0.1`. Der Relay-Container erreicht sie
-über das Gateway `172.17.0.1` nicht. Der Test zeigt `Ziel nicht erreichbar`. Die Isolation funktioniert,
-die Weiterleitung zu den echten Diensten nicht. Zwei Wege:
+FreeLLMAPI (3001) und Ollama (11434) hören auf dem Host nur auf `127.0.0.1`. Der Relay erreicht sie über einen
+Forwarder auf dem Docker-Gateway: `172.17.0.1:3001|11434` leitet an `127.0.0.1` weiter. Auf dem NIO-Rechner ist das
+der Dienst `nio-model-forwarder.service`. Er liegt nicht im Repo. Fehlt er, meldet der Relay `Ziel nicht erreichbar`.
 
-1. Die Dienste auf `172.17.0.1` oder `0.0.0.0` binden (`OLLAMA_HOST`, Compose des freellmapi). Erfordert einen Neustart.
-2. Einen kleinen Host-Forwarder auf `172.17.0.1:3001|11434` einrichten, der zu `127.0.0.1` weiterleitet. Dauerhafter Dienst, braucht Freigabe.
+## Modellwahl
 
-Bis dahin liefert der Worker keine Modellantwort. Der Netzschutz ist davon unabhängig geprüft.
+Vorgabe ist `freellmapi/auto`: FreeLLMAPI wählt den Anbieter und weicht bei Ausfall oder Limit auf den nächsten aus.
+
+- Der Provider `groq` ist aus dem Worker-Netz nicht erreichbar, weil es keinen Internet-Ausgang hat.
+- Ein fest eingestelltes Modell kann nur einen nutzbaren Anbieter haben. `freellmapi/gpt-oss-120b` scheiterte, weil dem
+  einzigen Anbieter die Anfrage zu groß war. OpenCode wiederholt das endlos und beendet sich nicht.
+- `auto` kann auf ein reines Prüfmodell treffen (`llama-prompt-guard`, `gpt-oss-safeguard`). Kommt das vor, diese
+  Modelle in FreeLLMAPI aus der aktiven Fallback-Kette nehmen.
 
 ## Berechtigungen (`config/opencode/opencode.json`)
 
@@ -77,4 +82,14 @@ Der Schritt 1 wird heute nicht automatisch erledigt. Das ist ein offener Punkt.
 - `pytest tests/test_kanban_*.py tests/test_llm_worker.py`: 97 bestanden, 8 übersprungen.
 - `docker build docker/opencode-worker`: Exit 0, Image 1,92 GB. Im Container: git 2.47.3, opencode 1.19.6, Python 3.12.16, keine Setuid-Dateien.
 - Im internen Netz: Relay → Dummy-Ziel HTTP 200. Internet und `host.docker.internal:8740` blockiert.
-- Nicht verifiziert: echter Modelllauf mit Ollama oder freellmapi, Testaufgabe im Kanban-Lauf.
+
+## Verifiziert (2026-12-29, NIO-Rechner)
+
+Kleiner Fehler in einem Wegwerf-Repo, OpenCode 1.19.6 im Worker-Image und Worker-Netz, je drei Läufe:
+
+| Modell | Behoben, Test grün, committet | Dauer |
+|---|---|---|
+| `freellmapi/auto` | 3 von 3 | 57 bis 159 s |
+| `freellmapi/gpt-oss-120b` | 0 von 3 | je nach 610 s abgebrochen |
+
+- Nicht verifiziert: Testaufgabe im Kanban-Lauf.

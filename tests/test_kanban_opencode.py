@@ -233,6 +233,15 @@ class TestOpencodeConfig(unittest.TestCase):
                 else:
                     self.assertTrue(provider["options"]["baseURL"].startswith("http://nio-model-relay:"))
 
+    def test_standardmodell_laeuft_ueber_den_relay(self) -> None:
+        # Der Worker haengt in einem internen Netz ohne Internet: ein Cloud-Provider als
+        # Vorgabe laesst jeden Lauf scheitern. Das Modell muss ausserdem deklariert sein.
+        provider_id, _, model = self.cfg["model"].partition("/")
+        provider = self.cfg["provider"][provider_id]
+        self.assertEqual(provider_id, "freellmapi")
+        self.assertTrue(provider["options"]["baseURL"].startswith("http://nio-model-relay:"))
+        self.assertTrue(provider["models"][model]["tool_call"])
+
     def test_keine_literalen_keys(self) -> None:
         self.assertEqual(self.cfg["provider"]["freellmapi"]["options"]["apiKey"], "{env:FREELLMAPI_KEY}")
         self.assertEqual(self.cfg["provider"]["ollama"]["options"]["apiKey"], "ollama")
