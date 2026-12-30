@@ -13,7 +13,9 @@ import importlib
 import importlib.util
 import json
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +52,11 @@ class TestModellwahl(unittest.TestCase):
         rules = _rules(["code-a", "code-b", "std-a"])
         self.assertEqual(self._choose(rules), "code-a")
         self.assertEqual(self._choose(rules, skills=["unbekannt"]), "std-a")
+
+    def test_skills_des_workers_zaehlen_wenn_die_aufgabe_keinen_kennt(self) -> None:
+        modell = self.mod.choose_model(["code"], ["unbekannt"], 0, frozenset(), routes=ROUTES,
+                                       rules=_rules(["code-a", "std-a"]))
+        self.assertEqual(modell, "code-a")
 
     def test_neuer_versuch_nimmt_das_naechste_modell(self) -> None:
         rules = _rules(["code-a", "code-b"])
@@ -89,6 +96,8 @@ class TestModellwahl(unittest.TestCase):
                 kaputt.write_text(inhalt, encoding="utf-8")
                 with self.subTest(inhalt=inhalt):
                     self._assert_nichts_erlaubt(self.mod.load_rules(kaputt))
+            kaputt.write_bytes(b'{"kostenlos": ["code-a\xff"]}')
+            self._assert_nichts_erlaubt(self.mod.load_rules(kaputt))
             self._assert_nichts_erlaubt(self.mod.load_rules(Path(tmp) / "fehlt.json"))
             gut = Path(tmp) / "gut.json"
             gut.write_text(json.dumps(_rules(["code-b"])), encoding="utf-8")
@@ -98,13 +107,39 @@ class TestModellwahl(unittest.TestCase):
         # Port 0 ist nie erreichbar; es entsteht keine Verbindung nach aussen.
         self.assertEqual(self.mod.available_models("http://127.0.0.1:0/v1", "geheim", timeout_s=0.5), frozenset())
 
+    def test_liest_modelle_vom_gateway(self) -> None:
+        # ``base_url`` endet auf ``/v1``, wie in config/opencode/opencode.json.
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                ok = self.path == "/v1/models" and self.headers.get("Authorization") == "Bearer geheim"
+                body = json.dumps({"data": [{"id": "code-a"}, {"id": "auto"}]}).encode()
+                self.send_response(200 if ok else 404)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format: str, *args: Any) -> None:
+                pass
+
+        with HTTPServer(("127.0.0.1", 0), Handler) as server:
+            thread = threading.Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                url = f"http://127.0.0.1:{server.server_address[1]}/v1"
+                self.assertEqual(self.mod.available_models(url, "geheim"), frozenset({"code-a", "auto"}))
+            finally:
+                server.shutdown()
+                thread.join()
+
     def test_mitgelieferte_zuordnung_ist_gueltig(self) -> None:
         routes = self.mod.load_routes(ROUTES_FILE)
         self.assertIn("standard", routes["tasks"])
+        # ``code`` ist der Skill, den NIOs Entwicklungsaufgaben tragen.
+        self.assertEqual(routes["skills"]["code"], "code")
         for art in routes["skills"].values():
             self.assertIn(art, routes["tasks"])
         for modelle in routes["tasks"].values():
-            self.assertTrue(modelle)
+            self.assertEqual(modelle[-1], "auto")
             for modell in modelle:
                 self.assertNotIn("guard", modell.lower())
 

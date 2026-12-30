@@ -39,8 +39,6 @@ LIVE_FILES = {
         """),
     "tests/__init__.py": "",
     "tests/test_app.py": textwrap.dedent("""\
-        import os
-        import time
         import unittest
 
         import app
@@ -48,7 +46,6 @@ LIVE_FILES = {
 
         class AppTest(unittest.TestCase):
             def test_value(self):
-                time.sleep(float(os.environ.get("GATE_FIXTURE_SLEEP", "0")))
                 self.assertEqual(app.value(), 1)
         """),
     "neu.config.json": json.dumps({"human_only_globs": ["core/kernel.py", "neu.config.json"]}),
@@ -192,11 +189,35 @@ class SandboxGateTest(unittest.TestCase):
         self.assertEqual(code, 0, report)
 
     def test_timeout_ist_rot(self) -> None:
+        self.write(self.live, {"tests/test_slow.py": (
+            "import time, unittest\nclass T(unittest.TestCase):\n    def test_x(self):\n        time.sleep(10)\n"
+        )})
+        self.commit(self.live, "langsamer Test")
         self.worker_commits({"feature.py": "X = 1\n"})
-        code, report = self.run_gate("--budget-s", "1.5", env={"GATE_FIXTURE_SLEEP": "10"})
+        code, report = self.run_gate("--budget-s", "1.5")
         self.assertEqual(code, 1)
         self.assertEqual(report["failed_stage"], "unittest")
         self.assertTrue(report["stages"]["unittest"]["detail"]["timeout"])
+
+    def test_umgebung_des_dienstes_erreicht_den_code_nicht(self) -> None:
+        # Der Dispatcher startet das Gate aus dem laufenden Dienst. Dessen Einstellungen duerfen
+        # weder die Tests auf das echte System lenken noch Schluessel preisgeben.
+        self.write(self.live, {"tests/test_env.py": (
+            "import os, unittest\n"
+            "class T(unittest.TestCase):\n"
+            "    def test_env(self):\n"
+            "        for name in ('NEU_ROOT', 'NIO_KANBAN_SQLITE_PATH', 'FREELLMAPI_KEY', 'PYTHONPATH'):\n"
+            "            self.assertNotIn(name, os.environ)\n"
+            "        self.assertIn('PATH', os.environ)\n"
+            "        self.assertEqual(os.environ['LC_TIME'], 'C')\n"
+        )})
+        self.commit(self.live, "Umgebungstest")
+        self.worker_commits({"feature.py": "x = 1\n"})
+        code, report = self.run_gate(env={
+            "NEU_ROOT": "/echtes/system", "NIO_KANBAN_SQLITE_PATH": "/echte.db",
+            "FREELLMAPI_KEY": "geheim", "PYTHONPATH": "/echtes/system", "LC_TIME": "C",
+        })
+        self.assertEqual(code, 0, report)
 
     def test_kein_git_repo_ist_rot(self) -> None:
         plain = Path(self._tmp.name) / "plain"

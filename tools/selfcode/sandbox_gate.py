@@ -364,13 +364,22 @@ def _tail(text: str, lines: int = 15) -> list[str]:
     return [line for line in text.splitlines() if line.strip()][-lines:]
 
 
+#: Nur diese Variablen (und ``LC_*``) erreichen den geprueften Code. Der Dispatcher ruft das Gate aus dem
+#: laufenden Dienst auf: ``NEU_ROOT`` und ``NIO_*`` lenkten die Tests sonst auf das echte System, und
+#: Schluessel landeten in ungeprueftem Code.
+ENV_ALLOW: frozenset[str] = frozenset({
+    "PATH", "HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "TZ", "TMPDIR", "TEMP", "TMP", "VIRTUAL_ENV",
+    "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL",
+})
+
+
 def subprocess_env(python: str | None = None) -> dict[str, str]:
-    """Umgebung der Stufen: ererbt, plus Git-Identitaet und Nested-Gate-Markierung.
+    """Umgebung der Stufen: nur ``ENV_ALLOW``, plus Git-Identitaet und Nested-Gate-Markierung.
 
     Die Git-Identitaet fehlt in Diensten oft; Tests mit echten Temp-Repos scheitern sonst aus
     Umgebungsgruenden rot. Vorhandene Werte werden nie ueberschrieben.
     """
-    env = dict(os.environ)
+    env = {name: value for name, value in os.environ.items() if name in ENV_ALLOW or name.startswith("LC_")}
     env.setdefault("GIT_AUTHOR_NAME", "nio-gate")
     env.setdefault("GIT_AUTHOR_EMAIL", "gate@nio.invalid")
     env.setdefault("GIT_COMMITTER_NAME", "nio-gate")
