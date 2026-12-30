@@ -94,7 +94,7 @@ only success earns `ready`, valid for at most five minutes.
 | malformed JSON / no messages | 400 | `invalid_json`, `no_messages` |
 | disallowed target | 403 | `forbidden target host` |
 | body > 512,000 characters | 413 | `payload_too_large` |
-| upstream authentication / quota failure | 502 | `auth_failed`, `rate_limited` |
+| upstream authentication / quota failure | 502 | `auth_failed`, `rate_limited`, `credits_exhausted` (HTTP 402) |
 | bad status / invalid or empty completion | 502 | `upstream_error`, `invalid_response` |
 | network failure / timeout | 502 / 504 | `network_error`, `timeout` |
 

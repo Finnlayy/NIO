@@ -9,6 +9,9 @@ Datumsangaben in UTC.
 
 ### Hinzugefügt
 
+- Arena API als Provider `arena`, nur bei ausdrücklicher Auswahl und mit
+  Pflichtmodell `ARENA_MODEL`. Neuer Fehlerzustand `credits_exhausted` (HTTP 402)
+  für alle Provider. `scripts/measure_ttft.py` misst die Zeit bis zum ersten Token.
 - Alle offenen Branch-Staende sind in diese Linie uebernommen: Self-Code-Gate,
   Zeitmessung, Antigravity, Kanban-Idempotenz, Codex-Review-Haertung,
   UI-Testlauf-Persistenz und die aelteren UI-Zweige. Die Snapshots

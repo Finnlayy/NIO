@@ -9,5 +9,6 @@
   {"id":"nvidia","name":"NVIDIA","secret":"NVIDIA_API_KEY","endpoint":"https://integrate.api.nvidia.com/v1/chat/completions","model":"meta/llama-3.1-8b-instruct","modelEnv":"NVIDIA_MODEL","protocol":"openai"},
   {"id":"cohere","name":"Cohere","secret":"COHERE_API_KEY","endpoint":"https://api.cohere.com/v2/chat","model":"command-r7b-12-2024","modelEnv":"COHERE_MODEL","protocol":"cohere"},
   {"id":"huggingface","name":"Hugging Face","secret":"HF_TOKEN","aliases":["HUGGINGFACE_API_KEY"],"endpoint":"https://router.huggingface.co/v1/chat/completions","model":"","modelEnv":"HUGGINGFACE_MODEL","protocol":"openai"},
-  {"id":"anthropic","name":"Anthropic","secret":"ANTHROPIC_API_KEY","endpoint":"https://api.anthropic.com/v1/messages","model":"","modelEnv":"ANTHROPIC_MODEL","protocol":"anthropic"}
+  {"id":"anthropic","name":"Anthropic","secret":"ANTHROPIC_API_KEY","endpoint":"https://api.anthropic.com/v1/messages","model":"","modelEnv":"ANTHROPIC_MODEL","protocol":"anthropic"},
+  {"id":"arena","name":"Arena API","secret":"ARENA_API_KEY","endpoint":"https://api.arena.ai/v1/chat/completions","model":"","modelEnv":"ARENA_MODEL","protocol":"openai","explicitOnly":true}
 ]

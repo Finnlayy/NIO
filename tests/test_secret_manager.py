@@ -33,6 +33,16 @@ class SecretManagerTests(unittest.TestCase):
         result = llm_worker_environment(["FREELLMAPI_KEY"], env={"FREELLMAPI_KEY": "fixture", "FREELLMAPI_MODEL": "test", "FREELLMAPI_HOST": "gateway.example:9000"})
         self.assertEqual(result["NIO_LLM_ENDPOINT"], "https://gateway.example:9000/v1/chat/completions")
 
+    def test_arena_is_never_an_implicit_default(self) -> None:
+        env = {"ARENA_API_KEY": "arena-fixture", "ARENA_MODEL": "named-model"}
+        self.assertEqual(llm_worker_environment(["ARENA_API_KEY"], env=env), {"NIO_LLM_ERROR": "no_provider_configured"})
+        self.assertEqual(llm_worker_environment([], provider_id="arena", env=env), {"NIO_LLM_ERROR": "provider_secret_not_allowlisted"})
+        self.assertEqual(llm_worker_environment(["ARENA_API_KEY"], provider_id="arena", env={"ARENA_API_KEY": "arena-fixture"}),
+                         {"NIO_LLM_ERROR": "model_missing"})
+        result = llm_worker_environment(["ARENA_API_KEY"], provider_id="arena", env=env)
+        self.assertEqual(result["NIO_LLM_ENDPOINT"], "https://api.arena.ai/v1/chat/completions")
+        self.assertEqual((result["NIO_LLM_MODEL"], result["NIO_LLM_API_KEY"]), ("named-model", "arena-fixture"))
+
     def test_owner_only_mount_and_env_precedence(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             file = Path(directory) / "secrets.json"

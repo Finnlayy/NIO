@@ -67,7 +67,7 @@ test("secret presence alone is unchecked; actual completion earns ready; rotatio
 
 test("authentication, quota, network and invalid JSON failures remain visible", async () => {
   process.env.GROQ_API_KEY = "contract-test-credential";
-  for (const [http, expected] of [[401, "auth_failed"], [403, "auth_failed"], [429, "rate_limited"], [500, "upstream_error"]]) {
+  for (const [http, expected] of [[401, "auth_failed"], [403, "auth_failed"], [429, "rate_limited"], [402, "credits_exhausted"], [500, "upstream_error"]]) {
     globalThis.fetch = async () => new Response("sensitive upstream error", { status: http });
     const response = await ask({ providerId: "groq" });
     assert.equal(response.status, 502);
@@ -116,6 +116,24 @@ test("probe makes exactly one small request per configured/modelled provider, ne
   await probe();
   assert.equal(calls.length, 2);
   assert.ok(calls.every((c) => c.body.max_tokens === 16 && c.init.redirect === "error" && !c.url.includes("/models")));
+});
+
+test("Arena is used only when named, with its own key and an explicit model", async () => {
+  process.env.ARENA_API_KEY = "arena-contract";
+  const calls = [];
+  globalThis.fetch = async (url, init) => { calls.push({ url: String(url), init }); return Response.json({ choices: [{ message: { content: "OK" } }] }); };
+  assert.equal((await (await ask()).json()).error, "no_provider_configured");
+  assert.equal((await (await ask({ providerId: "arena" })).json()).error, "model_missing");
+  assert.equal(calls.length, 0);
+  process.env.ARENA_MODEL = "named-model";
+  process.env.GROQ_API_KEY = "groq-contract";
+  assert.equal((await ask({ providerId: "arena" })).status, 200);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "https://api.arena.ai/v1/chat/completions");
+  assert.equal(calls[0].init.headers.authorization, "Bearer arena-contract");
+  assert.equal(JSON.parse(calls[0].init.body).model, "named-model");
+  assert.equal((await ask()).status, 200);
+  assert.equal(calls[1].init.headers.authorization, "Bearer groq-contract");
 });
 
 test("native Anthropic authentication and result format are handled server-side", async () => {
