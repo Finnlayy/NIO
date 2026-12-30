@@ -1,10 +1,13 @@
 """Start: python -m world_bridge (uvicorn loopback :8750)."""
 from __future__ import annotations
+
 import os
+
 import uvicorn
+
+from .bridge import build_bridge_from_env
 from .live import build_live_adapter
 from .shadow import build_shadow_adapter
-from .bridge import build_bridge_from_env
 
 
 def main() -> None:

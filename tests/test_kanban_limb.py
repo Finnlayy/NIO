@@ -42,6 +42,12 @@ class TestLimbBridge(unittest.TestCase):
         self.assertIsNotNone(payload)
         self.assertTrue(payload.get("untrusted"))
         self.assertEqual(payload.get("status"), "success")
+        # Ohne Vorgabe misst der Limb-Auftrag die Zeit, statt sie zu begrenzen.
+        self.assertEqual(payload["timer"]["mode"], "unlimited")
+        # Der Job ist abgeschlossen und sperrt keine weiteren Auftraege.
+        record = self.orch.jobs.get(payload["job_id"])
+        self.assertIsNotNone(record)
+        self.assertFalse(record.is_active)
 
     def test_operation_mismatch_denied(self):
         self._write_req({"operation": "sys.echo", "params": {"message": "hello"}})
@@ -80,7 +86,11 @@ class TestLimbBridge(unittest.TestCase):
                 def to_dict(self): return {"status": "rejected", "error": "policy says no"}
             result = MockResult()
 
+        class MockJobs:
+            def get(self, job_id): return None
+
         class MockOrchestrator:
+            jobs = MockJobs()
             def dispatch(self, intent): return MockAttempt()
 
         success, reason, payload = run_limb_request(
@@ -117,11 +127,3 @@ class TestLimbBridge(unittest.TestCase):
         )
         self.assertFalse(success)
         self.assertEqual(reason, "limb request must be a JSON object")
-
-    def test_deadline_timer_set(self):
-        self._write_req({"operation": "sys.echo", "params": {"message": "hello"}})
-        success, _reason, payload = run_limb_request(
-            self.req_file, self.ops, self.pol, self.orch, "t1", self._soul("limb", "sys.echo")
-        )
-        self.assertTrue(success)
-        self.assertEqual(payload.get("timer", {}).get("mode"), "deadline")

@@ -186,20 +186,23 @@ def _live_completion(soul: str, task: dict[str, Any], max_tokens: int = 64) -> d
 
 _OPENCODE_TEXT_LIMIT = 12_000
 _OPENCODE_STDERR_LIMIT = 2048
-_OPENCODE_DEFAULT_TIMEOUT_S = 600.0
 _OPENCODE_HOME = "/tmp/opencode"  # tmpfs im Worker-Container (--read-only)
 _OPENCODE_CONFIG = "/nio/opencode/opencode.json"  # read-only eingebunden, siehe sandbox.py
 # Nur diese Geheimnisnamen gehen in den OpenCode-Prozess; alles andere bleibt draussen.
 _OPENCODE_SECRET_ENV = ("FREELLMAPI_KEY",)
 
 
-def _opencode_timeout_s() -> float:
-    """Zeitlimit eines OpenCode-Laufs aus ``NIO_KANBAN_OPENCODE_TIMEOUT_S``, begrenzt auf 1..1800 Sekunden."""
+def _opencode_timeout_s() -> float | None:
+    """Zeitlimit eines OpenCode-Laufs aus ``NIO_KANBAN_OPENCODE_TIMEOUT_S``; ohne Vorgabe (oder 0) keines.
+
+    Die Laufzeit ueberwacht der Dispatcher (Frist oder Safety-Netz). Ein zweites, engeres
+    Limit im Container wuerde Tasks abbrechen, die der Dispatcher noch laufen laesst.
+    """
     try:
-        raw = float(os.environ.get("NIO_KANBAN_OPENCODE_TIMEOUT_S", str(_OPENCODE_DEFAULT_TIMEOUT_S)))
+        raw = float(os.environ.get("NIO_KANBAN_OPENCODE_TIMEOUT_S", "0"))
     except ValueError:
-        return _OPENCODE_DEFAULT_TIMEOUT_S
-    return max(1.0, min(1800.0, raw))
+        return None
+    return max(1.0, raw) if raw > 0 else None
 
 
 def _opencode_env() -> dict[str, str]:
@@ -263,7 +266,8 @@ def _parse_opencode_events(stdout: str) -> tuple[int, list[str], list[dict[str, 
         if event.get("type") == "text" and isinstance(part.get("text"), str):
             texts.append(part["text"])
         elif event.get("type") == "tool_use":
-            state = part.get("state") if isinstance(part.get("state"), dict) else {}
+            raw_state = part.get("state")
+            state = raw_state if isinstance(raw_state, dict) else {}
             tools.append({"tool": str(part.get("tool", "")), "status": str(state.get("status", ""))})
     return events, texts, tools
 
@@ -350,11 +354,34 @@ def _run_opencode(soul_md: str, task: dict[str, Any], work_dir: Path) -> tuple[s
     return "completed", "", payload
 
 
+# Kein Import aus orchestrator.*: dieser Prozess laeuft isoliert in der Sandbox.
+_NON_SECRET_INJECTED = frozenset({
+    "NIO_KANBAN_SECRET_NAMES",
+    "NIO_LLM_ERROR",
+    "NIO_LLM_PROVIDER",
+    "NIO_LLM_ENDPOINT",
+    "NIO_LLM_MODEL",
+    "NIO_LLM_PROTOCOL",
+})
+
+
+def _secret_values() -> list[str]:
+    """Werte der injizierten Geheimnisse, laengste zuerst."""
+    names = [n for n in os.environ.get("NIO_KANBAN_SECRET_NAMES", "").split(",") if n]
+    values = {os.environ[n] for n in names if n not in _NON_SECRET_INJECTED and os.environ.get(n)}
+    for name, secret in os.environ.items():
+        if name in _NON_SECRET_INJECTED or not secret:
+            continue
+        if any(marker in name.upper() for marker in ("KEY", "TOKEN", "SECRET", "PASSWORD")):
+            values.add(secret)
+    return sorted(values, key=len, reverse=True)
+
+
 def _redact_output(value: Any) -> Any:
+    secrets = _secret_values()
     if isinstance(value, str):
-        for name, secret in os.environ.items():
-            if secret and any(marker in name.upper() for marker in ("KEY", "TOKEN", "SECRET", "PASSWORD")):
-                value = value.replace(secret, "[REDACTED]")
+        for secret in secrets:
+            value = value.replace(secret, "[REDACTED]")
         return value
     if isinstance(value, dict):
         return {key: _redact_output(item) for key, item in value.items()}
@@ -502,7 +529,7 @@ def main() -> int:
         _atomic_write(ctx.out_dir / "experience.json", json.dumps(_redact_output(experience)).encode("utf-8"))
 
         if ctx.new_soul_md != ctx.soul_md:
-            _atomic_write(ctx.out_dir / "SOUL.md", ctx.new_soul_md.encode("utf-8"))
+            _atomic_write(ctx.out_dir / "SOUL.md", str(_redact_output(ctx.new_soul_md)).encode("utf-8"))
 
         _atomic_write(ctx.out_dir / "result.json", json.dumps(_redact_output(res)).encode("utf-8"))
 

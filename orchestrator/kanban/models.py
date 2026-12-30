@@ -28,6 +28,7 @@ from core.protocol import utc_now_iso
 __all__ = [
     "ALLOWED_TRANSITIONS",
     "AUDIT_CATEGORIES",
+    "REPAIR_SKILL",
     "UID_PATTERN",
     "AuditEntry",
     "Experience",
@@ -49,6 +50,9 @@ __all__ = [
 #: Gleiches Muster wie die Subagent-IDs (``orchestrator/subagent.py``): taugt als
 #: Verzeichnisname, Container-Name und Obsidian-Notizname.
 UID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]{1,47}$")
+
+#: Skill des Reparatur-Workers (``faults.py``); er uebernimmt nur Reparatur-Tasks.
+REPAIR_SKILL = "reparatur"
 
 AUDIT_CATEGORIES = ("system", "code", "trading", "task", "worker")
 

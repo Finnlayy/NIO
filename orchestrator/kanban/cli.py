@@ -130,10 +130,38 @@ async def _worker_list(args: argparse.Namespace, rt: KanbanRuntime) -> int:
 
 
 async def _tick(args: argparse.Namespace, rt: KanbanRuntime) -> int:
+    await rt.faults.start()
     report = await rt.dispatcher.tick(wait=args.wait)
     reaped = await rt.reaper.tick()
+    await rt.faults.tick()
     data = {"dispatcher": asdict(report), "reaped": reaped}
     _say(args, data, f"tick: {data['dispatcher']}  reaped={len(reaped)}")
+    return 0
+
+
+async def _fault_list(args: argparse.Namespace, rt: KanbanRuntime) -> int:
+    await rt.faults.start()
+    data = await rt.faults.matrix()
+    lines = [f"{f['id']:<9} {f['breaker'].upper():<10} gesehen={f['seen']:<4} behoben={f['repaired']:<4} {f['title']}" for f in data["faults"]]
+    lines.append(f"Meta-Breaker: {'OFFEN' if data['meta']['halted'] else 'zu'}  Reparatur-Worker: {', '.join(data['repair_workers']) or 'keiner'}")
+    _say(args, data, "\n".join(lines))
+    return 0
+
+
+async def _fault_test(args: argparse.Namespace, rt: KanbanRuntime) -> int:
+    from orchestrator.kanban.faults import drill, load_catalog
+
+    results = [await drill(fid) for fid in ([args.id] if args.id else load_catalog())]
+    _say(args, results, "\n".join(
+        f"{r['fault_id']:<9} {'OK' if r['ok'] else 'FEHLER'}  " + "; ".join(f"{c['name']}: {c['detail']}" for c in r["checks"]) for r in results
+    ))
+    return 0 if all(r["ok"] for r in results) else 1
+
+
+async def _fault_reset(args: argparse.Namespace, rt: KanbanRuntime) -> int:
+    await rt.faults.start()
+    count = await rt.faults.reset(args.id, actor="cli")
+    _say(args, {"ok": True, "closed": count}, f"{args.id}: {count} Vorfall/Vorfälle geschlossen")
     return 0
 
 
@@ -246,6 +274,16 @@ def add_kanban_parser(sub: Any, parser_class: type[argparse.ArgumentParser]) -> 
     p.add_argument("--port", type=int, default=None)
     p.add_argument("--no-api", action="store_true")
     p.set_defaults(func=_run(_serve))
+
+    fault = ksub.add_parser("fault", help="Fehlermatrix und Selbstreparatur").add_subparsers(
+        dest="fault_cmd", required=True, parser_class=parser_class)
+    fault.add_parser("list").set_defaults(func=_run(_fault_list))
+    p = fault.add_parser("test", help="Abschaltpfad gefahrlos ueben (ohne ID: alle)")
+    p.add_argument("id", nargs="?", default=None)
+    p.set_defaults(func=_run(_fault_test))
+    p = fault.add_parser("reset", help="Breaker von Hand schliessen")
+    p.add_argument("id")
+    p.set_defaults(func=_run(_fault_reset))
 
     audit = ksub.add_parser("audit", help="Audit-Ledger").add_subparsers(dest="audit_cmd", required=True, parser_class=parser_class)
     audit.add_parser("verify").set_defaults(func=_run(_audit_verify))

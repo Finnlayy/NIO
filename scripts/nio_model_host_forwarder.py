@@ -17,6 +17,7 @@ Ohne ``#http`` bleibt die Route eine reine TCP-Weiterleitung.
 
 from __future__ import annotations
 
+import contextlib
 import http.client
 import http.server
 import logging
@@ -122,10 +123,8 @@ class _HttpProxyHandler(http.server.BaseHTTPRequestHandler):
                 self.wfile.flush()
         except (OSError, http.client.HTTPException) as error:
             logger.warning("HTTP-Ziel %s Fehler: %s", target, error)
-            try:
+            with contextlib.suppress(OSError):
                 self.send_error(502)
-            except OSError:
-                pass
         finally:
             conn.close()
 
@@ -152,10 +151,8 @@ def main() -> int:
         server = _HttpFwdServer(bind_ip, port, target) if http_mode else _FwdServer(bind_ip, port, target)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         logger.info("Forward aktiv: %s:%s -> %s (%s)", bind_ip, port, target, "http" if http_mode else "tcp")
-    try:
+    with contextlib.suppress(KeyboardInterrupt):
         threading.Event().wait()
-    except KeyboardInterrupt:
-        pass
     return 0
 
 

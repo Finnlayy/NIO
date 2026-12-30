@@ -179,10 +179,10 @@ def render(data: dict, limb_list: list[dict], steps: list[dict]) -> str:
         f'<code>{esc(st["where"] or "Anker nicht gefunden")}</code></li>'
         for i, st in enumerate(steps, 1))
     limb_html = "".join(
-        f'<article class="limb {"on" if l["status"] == "active" else "off"}"><header><b>{esc(l["name"])}</b>'
-        f'<span>{esc(l["status"])} · {l["ops"]} Ops</span></header><p>{esc(l["description"][:150])}{"…" if len(l["description"]) > 150 else ""}</p>'
-        f'<code>{esc(l["entrypoint"])}</code></article>'
-        for l in limb_list)
+        f'<article class="limb {"on" if limb["status"] == "active" else "off"}"><header><b>{esc(limb["name"])}</b>'
+        f'<span>{esc(limb["status"])} · {limb["ops"]} Ops</span></header><p>{esc(limb["description"][:150])}{"…" if len(limb["description"]) > 150 else ""}</p>'
+        f'<code>{esc(limb["entrypoint"])}</code></article>'
+        for limb in limb_list)
     hub_syms = "".join(f'<li><span class="sym">{esc(x["label"])}</span><span class="deg" title="{esc(x["where"])}">{x["degree"]}</span></li>' for x in hub["symbols"])
     pods_html = "".join(pod_card(p, titles) for p in ring)
     return f'''<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

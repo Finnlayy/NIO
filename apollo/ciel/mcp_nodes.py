@@ -581,7 +581,10 @@ class SSEMCPTransport:
             request = urllib.request.Request(endpoint, data=body, headers=headers, method="POST")
             try:
                 with urllib.request.urlopen(request, timeout=self._timeout) as response:
-                    return response.read()
+                    payload_bytes = response.read()
+                    if not isinstance(payload_bytes, bytes):
+                        raise MCPTransportError(self._node, f"POST {endpoint!r}: Antwort ist kein Byte-Puffer")
+                    return payload_bytes
             except urllib.error.HTTPError as exc:
                 detail = ""
                 with _suppress_all():

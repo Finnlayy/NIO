@@ -1,10 +1,13 @@
 import pytest
 from fastapi.testclient import TestClient
-from world_bridge.bridge import Bridge
+from starlette.websockets import WebSocketDisconnect
+
 from world_bridge.adapters import WorldAdapter
+from world_bridge.bridge import Bridge
 from world_bridge.tests.test_adapters import FakeClient
 
-NIO="/home/finn-powers/Projects/NIO"; NIN="/home/finn-powers/NIN"
+NIO="/home/finn-powers/Projects/NIO"
+NIN="/home/finn-powers/NIN"
 
 def make_bridge(token="secret"):
     live=WorldAdapter("live","b-live",NIO,FakeClient(workers=[{"uid":"c","status":"idle"}]))
@@ -26,7 +29,8 @@ def test_auth_wrong_token():
     assert r.status_code==401
 
 def test_command_dispatch_ok():
-    b=make_bridge(); c=TestClient(b.create_app())
+    b=make_bridge()
+    c=TestClient(b.create_app())
     r=c.post("/api/world/command",json={"command":"dispatch_prompt","world_id":"live","args":{"title":"x","description":"d","required_skills":["code"]}},headers={"Authorization":"Bearer secret"})
     assert r.status_code==200 and r.json()["ok"]
 
@@ -37,9 +41,8 @@ def test_command_bad_world_400():
 
 def test_ws_rejects_bad_token():
     c=TestClient(make_bridge().create_app())
-    with pytest.raises(Exception):
-        with c.websocket_connect("/ws/world?token=wrong") as ws:
-            ws.receive_json()
+    with pytest.raises(WebSocketDisconnect), c.websocket_connect("/ws/world?token=wrong") as ws:
+        ws.receive_json()
 
 def test_ws_sends_snapshot():
     c=TestClient(make_bridge().create_app())

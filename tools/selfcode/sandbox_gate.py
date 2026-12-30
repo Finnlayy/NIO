@@ -588,7 +588,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--worktree", required=True, help="Git-Worktree des Workers (es wird HEAD geprueft, nicht das Arbeitsverzeichnis)")
     parser.add_argument("--run-id", required=True, help="Kanban-Run-ID (fuer Report und Ledger)")
     parser.add_argument("--live-repo", required=True, help="Ziel-Checkout (Live-Repo): Quelle von tests/, neuropolicy und Merge-Ziel")
-    parser.add_argument("--budget-s", type=float, default=DEFAULT_BUDGET_S, help=f"Gesamtbudget in Sekunden (Default {DEFAULT_BUDGET_S:g})")
+    parser.add_argument(
+        "--budget-s",
+        "--timeout",
+        dest="budget_s",
+        type=float,
+        default=DEFAULT_BUDGET_S,
+        help=f"Gesamtbudget in Sekunden (Default {DEFAULT_BUDGET_S:g}); --timeout ist der Dispatcher-Alias",
+    )
     parser.add_argument("--python", default=None, help="Interpreter fuer die Stufen (Default: dieser)")
     parser.add_argument("--tests", default="", help="Komma-getrennte unittest-Ziele statt 'discover' (z. B. tests.test_policy)")
     parser.add_argument("--sandbox-root", default=None, help="Verzeichnis fuer die Kopie (Default: System-Temp)")

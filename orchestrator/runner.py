@@ -51,7 +51,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from core.config import NeuConfig
+from core.config import DEFAULT_DEADLINE_S, NeuConfig
 from core.job import (
     FAILURE_ESCALATION,
     FAILURE_INTERNAL,
@@ -1839,9 +1839,12 @@ class Orchestrator:
                 "parent_job_id": parent_job_id,
             }
 
+        # Der Auftrag selbst ist ohne Vorgabe unbegrenzt, die Stichprobe nicht.
+        check_deadline = self.config.timer.deadline_s or DEFAULT_DEADLINE_S
         record = self.jobs.create(
             entry_goal,
             max_iterations=1,
+            deadline_s=check_deadline,
             timer_mode="deadline",
             kind=JOB_KIND_SCHEDULED,
             parent_job_id=parent_job_id,
@@ -1858,6 +1861,7 @@ class Orchestrator:
                 max_iterations=1,
                 on_failure="return_to_core",
                 on_expiry="escalate",
+                deadline_s=check_deadline,
                 title=f"{title} [{index + 1}]" if index else title,
                 objective=f"Zeitgesteuerte Kontrolle bei t_unlimited={elapsed_s}s (Auftrag {parent_job_id}).",
                 context_summary=f"Erzeugt von Trigger '{trigger_id}' des Auftrags {parent_job_id}.",

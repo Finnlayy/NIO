@@ -20,6 +20,7 @@ from typing import Protocol
 
 from orchestrator.kanban.config import KanbanConfig
 from orchestrator.kanban.models import KanbanTask, Worker
+from orchestrator.kanban.redact import redact_text, secret_names, secret_values
 
 __all__ = [
     "DockerSandbox",
@@ -43,7 +44,7 @@ class SandboxSpec:
     env: dict[str, str]
     secrets: dict[str, str]
     image: str
-    deadline_s: float
+    deadline_s: float | None  # None = unbegrenzt
 
 
 @dataclass(frozen=True)
@@ -118,7 +119,7 @@ class _ProcessSandbox:
 
         last_mtime = 0.0
         start_time = asyncio.get_running_loop().time()
-        deadline = start_time + spec.deadline_s
+        deadline = None if spec.deadline_s is None else start_time + spec.deadline_s
 
         timed_out = False
 
@@ -132,7 +133,7 @@ class _ProcessSandbox:
 
                 # Deadline ueberschritten?
                 now = asyncio.get_running_loop().time()
-                if now > deadline:
+                if deadline is not None and now > deadline:
                     timed_out = True
                     await self.cancel(run_id)
                     break
@@ -169,7 +170,7 @@ class _ProcessSandbox:
         full_stderr = b"".join(stderr_q)
         if len(full_stderr) > 16384:
             full_stderr = b"..." + full_stderr[-16381:]
-        stderr_tail = full_stderr.decode("utf-8", errors="replace")
+        stderr_tail = redact_text(full_stderr.decode("utf-8", errors="replace"), secret_values(spec.secrets))
 
         return SandboxResult(
             exit_code=proc.returncode,
@@ -231,6 +232,7 @@ class SubprocessSandbox(_ProcessSandbox):
         }
         env.update(spec.env)
         env.update(spec.secrets)
+        env["NIO_KANBAN_SECRET_NAMES"] = secret_names(spec.secrets)
         if self._runtime == "llm":
             env["NIO_KANBAN_LLM_ONLY"] = "1"
 
@@ -391,6 +393,7 @@ class DockerSandbox(_ProcessSandbox):
         # Secrets nur mit Namen (Wert kommt aus env des Subprozesses)
         for k in spec.secrets:
             argv.extend(["-e", k])
+        argv.extend(["-e", f"NIO_KANBAN_SECRET_NAMES={secret_names(spec.secrets)}"])
 
         if opencode:
             argv.extend(_opencode_mounts(config, workspace_repo=getattr(spec.task, "workspace_repo", None)))
@@ -424,6 +427,7 @@ class DockerSandbox(_ProcessSandbox):
                 env[k] = os.environ[k]
 
         env.update(spec.secrets)
+        env["NIO_KANBAN_SECRET_NAMES"] = secret_names(spec.secrets)
 
         return argv, env, None
 

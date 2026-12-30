@@ -14,6 +14,7 @@ from limbs.toolbox_limb import ToolboxLimb
 
 from . import REPO_ROOT
 
+SKILL_DIR = REPO_ROOT / "docs" / "knowledge" / "agentic-awesome-skills"
 LEAF_COUNT = len(list((REPO_ROOT / "docs" / "knowledge" / "tradingview-mcp" / "tools").glob("*.md")))
 
 
@@ -40,8 +41,26 @@ class ToolboxLimbTest(unittest.TestCase):
 
     def test_katalog_enthaelt_alle_operationen_und_leafs(self):
         output = self.call("toolbox.ping").output
-        self.assertEqual(output["tools"], self.op_count + LEAF_COUNT)
-        self.assertEqual(output["sources"], {"neu": self.op_count, "tradingview-mcp": LEAF_COUNT})
+        self.assertEqual(output["sources"]["neu"], self.op_count)
+        self.assertEqual(output["sources"]["tradingview-mcp"], LEAF_COUNT)
+        self.assertEqual(output["tools"], sum(output["sources"].values()))
+
+    @unittest.skipUnless((SKILL_DIR / "auswahl.json").exists(), "Auswahl der Fremd-Skills liegt noch nicht vor")
+    def test_ausgewaehlte_skills_sind_ladbar(self):
+        skills = {}
+        for line in (SKILL_DIR / "skills.jsonl").read_text(encoding="utf-8").splitlines():
+            skill = json.loads(line)
+            skills[skill["id"]] = skill
+        selected = json.loads((SKILL_DIR / "auswahl.json").read_text(encoding="utf-8"))
+        self.assertTrue(selected)
+        self.assertEqual(self.call("toolbox.ping").output["sources"][SKILL_DIR.name], len(selected))
+        for skill_id, reason in selected.items():
+            with self.subTest(skill=skill_id):
+                self.assertTrue(reason.strip())
+                entry = self.call("toolbox.describe", tool=f"skill:{skill_id}").output
+                self.assertEqual(entry["access"], "read-only")
+                self.assertEqual(entry["group"], skills[skill_id]["category"])
+                self.assertEqual(entry["detail"], skills[skill_id])
 
     def test_suche_liefert_nur_kurzzeilen(self):
         output = self.call("toolbox.search", query="ohlcv").output

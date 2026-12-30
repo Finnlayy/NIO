@@ -1,5 +1,6 @@
-from world_bridge.batch import WorldBatcher, MIN_INTERVAL_MS
+from world_bridge.batch import WorldBatcher
 from world_bridge.events import CityEvent
+
 
 def mk(t, p, seq=1): return CityEvent(t, "live", p, seq)
 

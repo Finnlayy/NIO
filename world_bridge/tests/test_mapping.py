@@ -1,5 +1,6 @@
 from world_bridge import mapping as M
 
+
 def test_worker_states():
     assert M.map_worker({"uid": "coder", "status": "busy", "skills": ["code"]}, "live").payload["state"] == "working"
     assert M.map_worker({"uid": "x", "status": "idle"}, "live").payload["state"] == "idle"

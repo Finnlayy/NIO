@@ -24,6 +24,7 @@ class FakeLocks:
             return False
         self.locks[key] = owner
         return True
+    async def refresh(self, key, owner, ttl): return self.locks.get(key) == owner
     async def release(self, key, owner):
         if self.locks.get(key) == owner:
             del self.locks[key]
@@ -218,7 +219,7 @@ class TestDispatcher(unittest.IsolatedAsyncioTestCase):
         # Setup: Ein Repo-Task
         repo_path = Path(self.tmp.name) / "repo2"
         repo_path.mkdir()
-        
+
         task = KanbanTask(id="2", board_id="b1", title="T2", status=TaskStatus.READY, workspace_repo=str(repo_path))
         await self.store.create_task(task)
 

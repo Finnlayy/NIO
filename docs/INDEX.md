@@ -42,6 +42,8 @@ Stand: `9598911` (Merge PR #243) · Sprache: Deutsch, Code und Identifier englis
 | [`SELFCODE.md`](SELFCODE.md) | ~150 | Self-Code-Loop v8.3: Sandbox-Gate (E.D.I.T.H.), Dispatcher-Vertrag, Ledger (Nexus), Policy-Regel, was RED bleibt | Entwickler, Betrieb, Konzept |
 | [`TELEGRAM.md`](TELEGRAM.md) | ~110 | Telegram-Feeds: Einrichtung, Konfiguration, API, Sicherheit | Entwickler, Betrieb |
 | [`NEU.md`](NEU.md) | 470 | Core, Orchestrator, Limbs, Lernschleife | Entwickler |
+| [`CIEL.md`](CIEL.md) | ~170 | Ciel JIT-Tool-Orchestrator, Cold-Storage, Manas-Brücke | Entwickler |
+| [`CIEL-GRENZKARTE.md`](CIEL-GRENZKARTE.md) | ~20 | Übergaben der Manas-Brücke vom Text bis zum Echo-Result | Entwickler |
 | [`APOLLO-CORE.md`](APOLLO-CORE.md) | ~240 | Orb, Neuronaler Graph, Router, Deck, Terminal | Nutzer, Frontend |
 | [`OPS-GRID.md`](OPS-GRID.md) | ~180 | 10 Widgets, Drag/Resize, MCP-Konsole | Nutzer, Frontend |
 | [`SPEECH.md`](SPEECH.md) | ~80 | Spracheingabe, speaches lokal einrichten, Speech-Limb, Sprachstatus im Orb | Nutzer, Betrieb |
@@ -49,11 +51,13 @@ Stand: `9598911` (Merge PR #243) · Sprache: Deutsch, Code und Identifier englis
 | [`VAULT.md`](VAULT.md) | ~65 | Obsidian-Vault: `/note`, `/vault`, Vault-Limb, lesender MCP-Server | Nutzer, Entwickler |
 | [`REFINEMENT-VAULT.md`](REFINEMENT-VAULT.md) | ~110 | Refinement-Vault: FSM geparkter Rust-Limbs, Hintergrund-Heilung, Scheduler/Cron, Ciel-Hook | Nutzer, Entwickler, Betrieb |
 | [`TRADING-LIMB.md`](TRADING-LIMB.md) | ~230 | Sigma als Handels-Knoten; Sparse-Clone, Pin, Lifecycle | Betrieb |
+| [`../integrations/antigravity/README.md`](../integrations/antigravity/README.md) | ~50 | Ciel und NIO-Agenten für Googles Antigravity-Agenten (Function- und MCP-Modus) | Betrieb |
 | [`EVIDENCE-HARNESS.md`](EVIDENCE-HARNESS.md) | ~650 | Masterprompt v2 für recherchende Agenten: Rollenverträge, Claim-Ledger, Fail-Closed-Gate, Ticket, Budget | Entwickler, Konzept |
 | [`helpers/HARNESS_PLAN.md`](helpers/HARNESS_PLAN.md) | ~330 | Harness-Lücken, Phasenplan und Aufteilung auf Claude und Jules | Entwickler, Betrieb |
 | [`helpers/INTEGRATION_PLAN.md`](helpers/INTEGRATION_PLAN.md) | ~330 | ADR und Plan: Sprache, Obsidian, OpenCode und weitere Helfer | Entwickler, Betrieb |
 | [`knowledge/tradingview-mcp/README.md`](knowledge/tradingview-mcp/README.md) | 35 Leafs | TradingView-MCP: Zugang, Regeln, ein Leaf pro Tool | Agenten |
 | [`API.md`](API.md) | ~220 | 4 Next-Routen mit vollständigen Fehlerverträgen | Frontend, Integration |
+| [`audits/2026-12-25-nio-wahrheitsbericht.md`](audits/2026-12-25-nio-wahrheitsbericht.md) | ~100 | Geprüfter Ist-Stand: was verdrahtet ist, was nur Baustein ist, was fehlt | alle, Agenten |
 | [`TESTING.md`](TESTING.md) | ~180 | 360 Python-Tests, 69 UI-Tests, Audit-Harness | Entwickler |
 | [`OPERATIONS.md`](OPERATIONS.md) | ~200 | Ports, Env, Prozesse, Troubleshooting | Betrieb |
 | [`OPENMANUS.md`](OPENMANUS.md) | ~60 | OpenManus-Limb: Sperre, Einrichtung, Abschottung | Entwickler, Betrieb |

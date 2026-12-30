@@ -16,7 +16,7 @@ antwortet.
 | Sigma-Scraper (Sidecar) | 8001 | `127.0.0.1` | im Worker erwartet, nicht gestartet |
 | speaches (Spracherkennung) | 8011 | `127.0.0.1` | Docker, siehe [`SPEECH.md`](SPEECH.md) |
 
-**Dauerbetrieb:** `bash deploy/install.sh` im Live-Checkout richtet Python-Umgebung, Apollo-Build, Worker-Image, `~/.config/nio/nio.env` (Rechte 600) und die systemd-User-Units ein. Mit `--ohne-dienste` bleibt systemd unberührt. `make health` meldet jeden Dienst einzeln. Geheimnisse liegen nur in dieser Datei.
+**Dauerbetrieb:** `bash deploy/install.sh` im Live-Checkout richtet Python-Umgebung, Apollo-Build, Worker-Image, die getrennten Dateien `~/.config/nio/kanban.env` und `~/.config/nio/apollo.env` (Rechte 600) und die systemd-User-Units ein. Mit `--ohne-dienste` bleibt systemd unberührt. `make health` meldet jeden Dienst einzeln. Geheimnisse liegen nur in diesen Dateien; eine alte gemeinsame `nio.env` wird einmal aufgeteilt.
 
 **Warum 8731 und nicht 8000:** 8000 ist der FastAPI-Default, 8001 erwartet
 Sigma für den Contagion-Endpunkt. Ein eigener Port vermeidet die Kollision.

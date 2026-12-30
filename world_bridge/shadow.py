@@ -1,8 +1,10 @@
 """Shadow-Welt-Adapter (T3): Shadow-Board (E1), Twin ~/NIN. Board-ID aus
 NIO_SHADOW_BOARD_ID (Guide legt das Board an). Eigene Client-Instanz (D3)."""
 from __future__ import annotations
+
 import os
-from .adapters import WorldAdapter, HttpKanbanClient
+
+from .adapters import HttpKanbanClient, WorldAdapter
 
 SHADOW_REPO = os.path.expanduser("~/NIN")
 

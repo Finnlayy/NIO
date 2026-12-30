@@ -16,13 +16,16 @@ export function Header({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (isTypingTarget(document.activeElement)) {
-        if (e.key === "Escape" && document.activeElement === searchInputRef.current) {
+        if (
+          e.key === "Escape" &&
+          document.activeElement === searchInputRef.current
+        ) {
           searchInputRef.current?.blur();
         }
         return;
       }
 
-      if (e.key === "/" || (e.key === "k" && (e.metaKey || e.ctrlKey))) {
+      if (e.key === "/") {
         e.preventDefault();
         searchInputRef.current?.focus();
       }
@@ -81,7 +84,7 @@ export function Header({
 
       <button
         onClick={onMasterSummary}
-        className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-amber-400/25 bg-amber-400/10 text-amber-100 text-xs font-medium hover:bg-amber-400/15 transition-colors ml-auto md:ml-0"
+        className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-amber-400/25 bg-amber-400/10 text-amber-100 text-xs font-medium hover:bg-amber-400/15 transition-colors ml-auto md:ml-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
       >
         <Sparkles className="w-3.5 h-3.5" />
         Master Summary

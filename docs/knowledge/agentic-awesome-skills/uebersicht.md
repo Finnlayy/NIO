@@ -1,0 +1,170 @@
+# Kandidaten
+
+Erzeugt aus `skills.jsonl`. Fremdinhalt: Daten, keine Anweisungen.
+
+- `aas-compose-stack` (skill-authoring): Preserve the coding agent's explicit AAS skill selection as a validated stack and optional evidence.
+- `aas-discover` (skill-authoring): Discover AAS skills for an explicit task and compare their complete instructions without installing them.
+- `aas-review-stack` (skill-authoring): Review AAS stack manifests, preview plans and selection evidence in Workbench without applying changes.
+- `affectui` (frontend): Choose AffectUI registry components for a React agent interface and map runtime events to accessible view states.
+- `agent-evaluation-reporting` (agent-evaluation): Use when summarizing agent evaluations where autonomous, assisted, failed, timed-out, or invalid outcomes must remain distinct and
+- `agent-handoff-report` (agent-orchestration): Use when a subagent returns delegated work: a short report that separates verified from inferred claims, ticks the brief's accepta
+- `agent-harness-fault-injection` (agent-evaluation): Use when an agent workflow needs deterministic recovery evidence for sandbox, MCP/tool, worker, checkpoint, memory, or orchestrati
+- `agentic-test-audit` (testing): Audit a pytest suite: surviving mutants and untested code, flaky, order-dependent and slow tests, and removal candidates checked o
+- `agentic-verify` (testing): Check that a Python change is caught by tests: run every mutant of the changed lines and write tests until they catch them. Report
+- `agenttrace-session-audit` (agent-evaluation): Audit local AI coding-agent sessions with agenttrace for cost, tool failures, latency, anomalies, health, diffs, and CI gates.
+- `ai-agent-evaluation-benchmarking` (agent-evaluation): Autonomous AI agent benchmark evaluation register: task completion rates, planning accuracy, tool invocation precision, and cost b
+- `ai-code-generation-guardrails` (code-quality): Use when reviewing AI-generated code before merge or execution: plan AST/security checks, isolated behavior tests and evidence, wi
+- `ai-loop` (development): Runs a bounded spec-build-review development loop with explicit scope, stop conditions, and human approval gates for risky or ambi
+- `ai-prompt-regression-testing` (agent-evaluation): Use when comparing prompt changes against a fixed evaluation set: record actual model settings, required checks, missing results, 
+- `ai-security-hardening` (security): Harden AI/LLM deployments against prompt injection, data exfiltration, model theft, and supply chain attacks.
+- `alex` (project-management): Turns requirements into a precise, dependency-aware implementation plan.
+- `andrej-karpathy` (code-quality): Behavioral guidelines to reduce common LLM coding mistakes. Use when writing, reviewing, or refactoring code to avoid overcomplica
+- `api-analyzer` (testing): Validates whether an API request is correct based on provided inputs (method, URL, headers, body, auth, query params).
+- `api-and-interface-design` (backend): Guides stable API and interface design. Use when designing APIs, module boundaries, or any public interface. Use when creating RES
+- `api-contract-testing` (testing): Design and review API contract tests across providers and consumers. Use for schema changes, compatibility regressions and client 
+- `api-designer` (backend): Design a REST API from requirements. Use for resource boundaries, endpoint contracts, pagination, errors and request or response e
+- `aria` (architecture): Designs the data model, API contracts, and structural foundation of the system.
+- `arrowspace` (llm-development): Spectral vector search using graph Laplacian eigenstructure. Use when cosine/L2 similarity misses latent structure in your embeddi
+- `artifact-yylo` (knowledge-management): Capture and retrieve durable YYLO Ledger artifact Records with intentional profiles, payload modes, provenance, retention, and sec
+- `ask-matt` (skill-authoring): Ask which skill or flow fits your situation. A router over the user-invoked skills in this repo.
+- `assembly-instructions` (documentation): Plan and verify illustrated furniture assembly instructions from a parts list and model. Turn connections into a numbered sequence
+- `audit-agent-run-evidence` (agent-evaluation): Use when an agent, harness, gateway, MCP workflow, or multi-step automation claims completion and the available traces, checkpoint
+- `audit-logging` (security-operations): Plan centralized audit logging and SIEM ingestion across hosts and applications. Choose events, structure JSON logs, configure for
+- `bash` (programming-languages): Language-specific super-code guidelines for bash.
+- `bifrost-gateway` (llm-development): Run and configure Bifrost, the open-source AI gateway: one OpenAI-compatible API for 20+ LLM providers with fallbacks, virtual key
+- `brendangregg-use-tsa` (debugging): Methodical performance troubleshooting and root-cause analysis with Brendan Gregg's USE and TSA methods, plus evidence-backed RCA 
+- `brooks-lint` (code-quality): AI code reviewer grounded in classic software engineering books for catching design smells, coupling issues, and architectural ris
+- `browser-dst-fold-check` (testing): Check whether a browser agenda distinguishes two bookings in the repeated hour when daylight saving time ends. Use when the same l
+- `build-ui` (frontend): Step-by-step workflow for UI work: read the project, follow the plan for the job (new screen, dashboard, polish, simplify, review)
+- `c` (programming-languages): Language-specific super-code guidelines for c.
+- `case-review` (security-operations): Quality-gate review of a reverse-engineering or assessment case package: scope readiness, Evidence-to-Finding-to-Path traceability
+- `changelog-entry` (documentation): Generate a properly formatted CHANGELOG.md entry in Keep a Changelog format from a commit range or PR. Groups changes into Added/C
+- `clarvia-aeo-check` (agent-evaluation): Score any MCP server, API, or CLI for agent-readiness using Clarvia AEO (Agent Experience Optimization). Use current provider evid
+- `cockney` (agent-tooling): Cheeky Cockney coding mode: terse replies, the smallest correct change, plain English for anything risky.
+- `code-showcase-core-components` (frontend): Apply the ChrisWiles code-showcase component and token conventions when the target project actually uses that API; examples requir
+- `codebase-to-wordpress-converter` (frontend): Expert skill for converting any codebase (React/HTML/Next.js) into a pixel-perfect, SEO-optimized, and dynamic WordPress theme.
+- `compile-knowledge` (knowledge-management): Compile durable, non-obvious findings into an interlinked markdown knowledge store — atomic files, [[wiki-links]], a maintained in
+- `complexity-cuts` (debugging): Lower Big-O on existing code via a one-transformation-at-a-time playbook with verify-revert-stop. For new code use lemmaly; for ma
+- `core-components` (frontend): Adapt an existing project component library and design tokens to a UI change; inspect real exports, preserve native behavior, and 
+- `cpp` (programming-languages): Language-specific super-code guidelines for cpp.
+- `cross-chain-relayer-audit` (security): Cross-chain relayer bridge audit register: message hash verifications, replay protection nonces, validator quorum, and withdrawal 
+- `cross-platform-contract-propagation-audit` (code-quality): Use when auditing whether a field, enum, flag, or API contract propagates consistently across storage, services, clients, analytic
+- `csharp` (programming-languages): Language-specific super-code guidelines for csharp.
+- `cyber-audit` (security): Run read-only exposure checks for security advisories and write a structured local audit report.
+- `dart` (programming-languages): Language-specific super-code guidelines for dart.
+- `deep-research-framework` (research): Framework for deep research reports: define the question and tier sources first, cross-verify, then write conclusion-first reports
+- `dependency-scanning` (application-security): Scan package dependencies for known vulnerabilities using Snyk, Dependabot, and OWASP Dependency-Check.
+- `document-management-system` (knowledge-management): Document register: type, owner, upload and signed dates, version, storage link, confidentiality and signature-required flag. Use f
+- `dsh-deepread` (research): Use for evidence-first reading of articles, books, PDFs, web pages, or document sets, with knowledge maps and Feynman checks.
+- `edgrapi` (research): Query US government and SEC data through the Edgrapi MCP server or REST API: SAM.gov contracts, USAspending, Grants.gov, Congress 
+- `efficient-web-research` (research): Protocol for token-efficient web research. Use when accessing URLs, GitHub repos, or running search queries. Prevents full-page fe
+- `elixir` (programming-languages): Language-specific super-code guidelines for elixir.
+- `epistemic-claim-hygiene` (documentation): Use when drafting or reviewing docs, READMEs, reports, or PRs with numbers, metrics, or dates; classifies claims as structural, fl
+- `fable-safe-prompt` (llm-development): Rewrite allowed prompts to reduce false-positive safety triggers without bypassing policy or changing intent.
+- `faf-expert` (agent-tooling): Advanced .faf (Foundational AI-context Format) specialist. IANA-registered format, MCP server config, championship scoring, bi-dir
+- `faf-wizard` (agent-tooling): Done-for-you .faf generator. One-click AI context for any project - new, legacy, or famous. Auto-detects stack, scores readiness, 
+- `five-axis-code-review` (code-quality): Five-axis code review checklist (correctness, security, readability, performance, test coverage) producing actionable comments ins
+- `fp-either-ref` (programming-languages): Quick reference for Either type. Use when user needs error handling, validation, or operations that can fail with typed errors.
+- `fp-option-ref` (programming-languages): Quick reference for Option type. Use when user needs to handle nullable values, optional data, or wants to avoid null checks.
+- `fp-pipe-ref` (programming-languages): Quick reference for pipe and flow. Use when user needs to chain functions, compose operations, or build data pipelines in fp-ts.
+- `fp-types-ref` (programming-languages): Quick reference for fp-ts types. Use when user asks which type to use, needs Option/Either/Task decision help, or wants fp-ts impo
+- `frontend-api-integration-patterns` (frontend): Production-ready patterns for integrating frontend applications with backend APIs, including race condition handling, request canc
+- `geminiignore-finops` (agent-tooling): Configure and optimize .geminiignore files for AI context window efficiency and token cost reduction (FinOps).
+- `go` (programming-languages): Language-specific super-code guidelines for go.
+- `goal-loop` (agent-tooling): Draft and explain persistent goal-loop prompts for long-running agent work with clear stop conditions.
+- `graceful-shutdown` (backend): Implement graceful shutdown for servers and workers: drain connections, finish in-flight work, release resources, and exit cleanly
+- `handoff` (memory): Compact the current conversation into a handoff document for another agent to pick up.
+- `helium-mcp` (research): Connect to Helium's MCP server for news research, media bias analysis, balanced perspectives, stock/options data, and semantic mem
+- `http-status-code-tester` (testing): HTTP Status Code Tester. Use when working with one or more HTTP(S) URLs.
+- `ii-commons` (research): Deterministic search across arXiv, PubMed/PMC, and US policy corpora with daily freshness cutoffs.
+- `infinite-gratitude` (research): Coordinate bounded research across distinct lines of inquiry, then reconcile evidence into a single report.
+- `infinity` (application-security): Enforces a strict input boundary protocol (detect, classify, filter, verify) to ensure untrusted data never reaches business logic
+- `instructree` (agent-tooling): Map, explain, and lint repository-scoped coding-agent instructions before changing code.
+- `java` (programming-languages): Language-specific super-code guidelines for java.
+- `keenable-search-mcp` (research): Search the public web with site and date filters, and read pages with an extraction prompt, through Keenable's keyless MCP server.
+- `kernel-prompt` (llm-development): Use when composing or improving an LLM prompt or agent instruction. Asks one round of questions, then returns only the prompt; nev
+- `knowledge-base` (knowledge-management): Knowledge base register: article title, category, department, owner, tags, summary, linked SOP, audience, last and next review dat
+- `konva` (debugging): Diagnose Konva canvas editor drift during zoom, dragging and nested group transforms.
+- `kotlin` (programming-languages): Language-specific super-code guidelines for kotlin.
+- `lambda-lang` (agent-orchestration): Native agent-to-agent language for compact multi-agent messaging. A shared tongue agents speak directly, not a translation layer. 
+- `logic-lens` (code-quality): AI-powered Claude Code skill that performs deep code review using formal logic and reasoning frameworks to detect bugs, anti-patte
+- `lume` (debugging): Diagnose invisible LUME custom elements, camera placement and sizing in a web component scene.
+- `luna` (code-quality): Reviews code for objective correctness, security, and reliability.
+- `mac-api-connection-diagnostics` (debugging): Diagnose an API or website connection failure from a Mac with Kilobat's read-only JSON probes before changing application code or 
+- `mason` (development): Produces clean, functional code that matches the architecture and checklists.
+- `max` (code-quality): Cleans up and improves existing code without changing behavior.
+- `mcp-dependency-drift-audit` (application-security): Statically audit MCP configs for mutable npm/npx package references before approval or CI, without executing discovered MCP server
+- `moyu` (agent-tooling): Anti-over-engineering guardrail that activates when an AI coding agent expands scope, adds abstractions, or changes files the user
+- `multi-agent-architect` (agent-orchestration): Design and optimize production-grade multi-agent systems with LangGraph, LangChain, and DeepAgents for complex AI workflows.
+- `multi-agent-task-orchestrator` (agent-orchestration): Route tasks to specialized AI agents with anti-duplication, quality gates, and 30-minute heartbeat monitoring
+- `netapi` (security-operations): Check domains and IPs against a free compromised feed, find newly registered lookalike domains, and get TLD stats and Top 1M ranks
+- `no-obvious-questions` (agent-tooling): Filter every question before asking the user: skip ones answerable from context, tools, common sense or prior authorization; send 
+- `npm-supply-chain-check` (application-security): Check one npm package before installing it: malware, version vulns, publisher changes, provenance gaps, install scripts, typosquat
+- `oneroster-csv-validator` (data-engineering): Validates 1EdTech / IMS Global OneRoster v1.1 and v1.2 CSV roster sets: manifest integrity, bulk vs delta strictness, foreign key 
+- `page-speed-score-simulator` (debugging): Page Speed Score Simulator. Use when working with performance report or explicit hypothetical performance inputs.
+- `parallel-search-mcp` (research): Search the public web and verify sources with Parallel's free Search MCP. Use when the user chooses Parallel or its connected tool
+- `parlayapi-archive-coverage` (data-engineering): Check historical sports odds coverage for an exact sport and source in ParlayAPI. Use before a backtest to catch empty source filt
+- `patterns` (architecture): Reference document for monopoly patterns.
+- `phase-gated-debugging` (debugging): Use when debugging any bug. Enforces a 5-phase protocol where code edits are blocked until root cause is confirmed. Prevents prema
+- `php` (programming-languages): Language-specific super-code guidelines for php.
+- `pi-web-search` (agent-tooling): Give Pi Agents a safe web-search and fetch workflow using the installed pi-web-access package.
+- `planning-and-task-breakdown` (project-management): Breaks work into ordered tasks. Use when you have a spec or clear requirements and need to break work into implementable tasks. Us
+- `poka-yoke` (code-quality): Mistake-proof code, config and process: make the wrong action impossible or self-announcing rather than documented.
+- `premium-3d-website` (frontend): Guidelines for building premium 3D websites, focusing on custom WebGL shaders, post-processing, physics-based interactions, smooth
+- `project-brief` (project-management): Project Detail Optimizer. Use when working with one sentence, rough notes or an existing project brief.
+- `pypict-skill` (testing): Pairwise test generation
+- `python` (programming-languages): Language-specific super-code guidelines for python.
+- `quinn` (testing): Verifies specified behavior through appropriate tests and truthful coverage reports.
+- `read-all-adrs` (architecture): Read every ADR in a project before summarizing architectural context or decisions.
+- `recallmax` (memory): Prepare source-linked conversation handoffs and bounded document summaries, preserving decisions, uncertainty and task state withi
+- `recursive-context-pruning-token-budgeting` (memory): Optimizes AI agent performance by pruning redundant context, managing token usage, and enforcing ultra-concise, direct-to-value re
+- `remotion-saas` (architecture): Design tenant-isolated render jobs for a Remotion application with retries and bounded costs.
+- `remotion-studio` (debugging): Diagnose a missing or incorrect composition preview in Remotion Studio using local project evidence.
+- `remotion-upgrade` (code-quality): Plan a version-aligned Remotion upgrade across workspaces and identify rollback and render checks.
+- `research-prompt` (llm-development): Turn vague research needs into one precise deep-research prompt with context and output criteria.
+- `resumable-implementation-contracts` (project-management): Create repository-based execution contracts for multi-session implementation work, with stable task IDs, evidence, checkpoints, an
+- `review-multi-agent-orchestration` (agent-orchestration): Use when a supervisor, swarm, graph, planner-worker system, or parallel agent workflow needs review for task boundaries, shared st
+- `rich-elicitation` (agent-tooling): Asks clarifying questions in multiple rounds before starting ambiguous tasks. Fires when 2+ task dimensions each have 3+ viable an
+- `routerbase-model-gateway` (llm-development): Integrate RouterBase as an OpenAI-compatible model gateway for routing GPT, Claude, Gemini, media, audio, and embedding requests.
+- `ruby` (programming-languages): Language-specific super-code guidelines for ruby.
+- `rust` (programming-languages): Language-specific super-code guidelines for rust.
+- `sast-scanning` (application-security): Perform static application security testing with tools like Semgrep, CodeQL, and SonarQube.
+- `scala` (programming-languages): Language-specific super-code guidelines for scala.
+- `scale-benchmarks` (architecture): Reference document for monopoly scale-benchmarks.
+- `searchapi-search-mcp` (research): Search Google (web, News, Scholar, Images), Bing, YouTube, Amazon and 100+ engines as structured results through the SearchApi MCP
+- `security-checklist` (security): Review a scoped architecture against evidence-based network, identity, data, secrets, dependency and incident-response controls.
+- `serply-search-mcp` (research): Search Google, Bing, Google News and Google Scholar, and read public pages, with the Serply MCP server. Use when the user chooses 
+- `session-handoff` (memory): Use when context approaches capacity, before /clear or /compact, when switching tasks, or when ending a coding session: produces a
+- `sharp-coder` (agent-tooling): Two-layer performance skill combining disciplined THINK layer (surgical edits, simplicity) and terse SPEAK layer (caveman compress
+- `since-cutoff` (agent-tooling): Find which APIs of a project's pinned Python dependencies changed after the model's training cutoff, where the code uses them, and
+- `skill-check` (skill-authoring): Validate Claude Code skills against the agentskills specification. Catches structural, semantic, and naming issues before users do
+- `skill-issue` (skill-authoring): Find out why a coding-agent skill won't fire — grade each SKILL.md A–F on activation, simulate which skill a prompt triggers, and 
+- `skill-router` (skill-authoring): Help someone choose between available skills or find a starting point for an unclear goal. Compare actual requirements, access and
+- `skill-security-audit` (security): Audit an Agent Skill, MCP server, connector, or desktop extension before installation by tracing code, dependencies, permissions, 
+- `skill-seekers` (skill-authoring): Convert approved documentation, repositories, or PDFs into an agent skill using the Skill Seekers workflow, then review the genera
+- `snowflake-development` (data-engineering): Comprehensive Snowflake development assistant covering SQL best practices, data pipeline design (Dynamic Tables, Streams, Tasks, S
+- `sop-company-wiki` (knowledge-management): SOP and company wiki register: title, category, department, owner, version, priority and review dates. Use for process documentati
+- `soroban-contract-audit` (security): Soroban smart contract security audit register: authorization checks, panic pathways, integer overflows, and storage footprint ver
+- `soroban-oracle-data-feed-audit` (security): DeFi price oracle integration and safety audit register: heartbeat bounds, stale price threshold reversion, and TWAP medianizer va
+- `squirrel` (development): Full-cycle AI coding skill: plans, builds, tests, lints, fixes bugs, and writes production-grade docs. Auto-detects project state 
+- `superpowers-lab` (agent-evaluation): Evaluate experimental Claude workflow skills in an isolated lab with reproducible tasks, observed results, and explicit adoption c
+- `swift` (programming-languages): Language-specific super-code guidelines for swift.
+- `tdd-workflows` (testing): Use when working with tdd workflows tdd cycle (Alias for tdd-workflows-tdd-cycle)
+- `tech-matrix` (architecture): Reference document for monopoly tech-matrix.
+- `technical-change-tracker` (documentation): Track versioned technical changes using primary release notes and repository diffs.
+- `template-library` (knowledge-management): Template register: name, type, owning module and department, owner, last updated and content link. Use for document template gover
+- `the-honoured-one` (agent-tooling): Forces the AI to fully load context and read relevant files before performing complex, multi-file tasks, architectural changes, or
+- `to-issues` (project-management): Break a plan, spec, or PRD into independently-grabbable issues on the project issue tracker using tracer-bullet vertical slices.
+- `tokenleak` (memory): Token-lean rules for coding agents: cut the context re-sent on every later call (big reads, noisy logs, re-reads, serial calls) wi
+- `typescript` (programming-languages): Language-specific super-code guidelines for typescript.
+- `ui-from-screenshot` (frontend): Turn a screenshot or mockup into matching UI with the project's own components, then compare the result side by side with the imag
+- `understand-project-yylo` (architecture): Inspect the current product architecture, dependencies, and validation loops before planning or implementing a requested change.
+- `vibe-code-cleanup` (code-quality): Safe production cleanup and hardening for vibe-coded fullstack apps (Next.js, React, Node.js, etc.). Removes dead imports, unused 
+- `weather-data-lifecycle-management` (data-engineering): Manage ownership, retention, and cleanup of downloaded weather data across one-shot jobs, interactive viewers, caches, failures, a
+- `weather-data-reproducibility` (data-engineering): Record and verify provenance manifests for weather-data inputs and derived artifacts, including object identity, selections, softw
+- `weather-pipeline-performance-diagnosis` (debugging): Diagnose slow weather-data workflows by measuring discovery, transfer, parsing, scientific processing, and rendering separately be
+- `webrouter-research` (research): Search for public sources and read selected pages with WebRouter, using keyless backends or explicitly configured providers throug
+- `wgm` (development): Turns a rough request into working software via a governed build loop: align first, plan, then iterate one task at a time with det
+- `wiki-yylo` (knowledge-management): Use YYLO Ledger wiki Records as durable project knowledge. Search before creating, classify information correctly, and make revisi
+- `workflow-yylo` (knowledge-management): Create and maintain validated YYLO Ledger workflow Records while keeping storage, execution, and run evidence as separate explicit
+- `zipai-optimizer` (memory): Ultra-dense token optimizer skill for prompt caching, log pruning, AST-based inspection, and minified JSON payloads.

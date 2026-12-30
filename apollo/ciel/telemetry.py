@@ -27,7 +27,7 @@ from contextlib import suppress
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from .bus import emit
 from .models import BaseModel, ConfigDict, Field
@@ -252,9 +252,9 @@ class CielTelemetryPublisher:
     def add_subscriber(self, subscriber: SyncSubscriber | AsyncSubscriber) -> None:
         """Registriert einen Subscriber (async-Funktionen werden erkannt)."""
         if asyncio.iscoroutinefunction(subscriber):
-            self._async_subscribers.append(subscriber)  # type: ignore[arg-type]
+            self.add_async_subscriber(cast(AsyncSubscriber, subscriber))
         else:
-            self._sync_subscribers.append(subscriber)  # type: ignore[arg-type]
+            self.add_sync_subscriber(cast(SyncSubscriber, subscriber))
 
     def add_sync_subscriber(self, subscriber: SyncSubscriber) -> None:
         self._sync_subscribers.append(subscriber)
@@ -328,9 +328,9 @@ class CielTelemetryPublisher:
                 subscriber(event)
             except Exception:
                 self.errors += 1
-        for subscriber in self._async_subscribers:
+        for async_subscriber in self._async_subscribers:
             try:
-                task = asyncio.get_running_loop().create_task(subscriber(event))
+                task = asyncio.ensure_future(async_subscriber(event))
             except RuntimeError:
                 self.errors += 1
                 continue

@@ -13,6 +13,7 @@ Der Relay liest nur Bytes weiter. Er kennt kein HTTP, speichert nichts und loggt
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import select
@@ -91,10 +92,8 @@ def main() -> int:
     for server in servers:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         logger.info("Route aktiv: Port %s", server.server_address[1])
-    try:
+    with contextlib.suppress(KeyboardInterrupt):
         threading.Event().wait()
-    except KeyboardInterrupt:
-        pass
     return 0
 
 

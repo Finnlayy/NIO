@@ -1,8 +1,8 @@
 """P4 E2E (U19): register_district -> district_upsert -> Slot/Strasse/A*-Graph.
 Backend-Integration: MCP-Tool -> Event -> State -> Batcher (Frontend-Allocator platziert
 Gebaeude + Strasse + A*-Lauf aus district_upsert; TS-Logik in allocator.ts/roads.ts)."""
-from world_bridge.bridge import Bridge
 from world_bridge.adapters import WorldAdapter
+from world_bridge.bridge import Bridge
 from world_bridge.tests.test_adapters import FakeClient
 
 

@@ -1,10 +1,12 @@
 import pytest
-from world_bridge.router import CommandRouter, CommandError
+
 from world_bridge.adapters import WorldAdapter
+from world_bridge.router import CommandError, CommandRouter
 from world_bridge.state import StateStore
 from world_bridge.tests.test_adapters import FakeClient
 
-NIO="/home/finn-powers/Projects/NIO"; NIN="/home/finn-powers/NIN"
+NIO="/home/finn-powers/Projects/NIO"
+NIN="/home/finn-powers/NIN"
 
 def make_router(live_gates=None):
     live=WorldAdapter("live","b-live",NIO,FakeClient())
@@ -56,7 +58,7 @@ async def test_resolve_gate_world_check():
 
 @pytest.mark.anyio
 async def test_resolve_mcp_gate_no_kanban_call():
-    r,live,_,store=make_router()
+    r,_live,_,store=make_router()
     store.get("shadow").gates["mg"]={"gate_id":"mg","severity":"info","source":"mcp"}
     res=await r.handle({"command":"resolve_gate","world_id":"shadow","args":{"gate_id":"mg","action":"approve"}})
     assert res["ok"]
