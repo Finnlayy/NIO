@@ -18,8 +18,8 @@ from .breaker import CircuitBreaker
 from .bus import HeartbeatStore, LockManager, TokenStore
 from .config import KanbanConfig
 from .decomposer import Decomposer
-from .models import KanbanEvent, KanbanTask, TaskStatus, Worker, WorkerStatus, new_id
-from .redact import redact_text
+from .models import REPAIR_SKILL, KanbanEvent, KanbanTask, TaskStatus, Worker, WorkerStatus, new_id
+from .redact import redact_text, secret_values
 from .sandbox import SandboxRunner, SandboxSpec
 from .soul import parse_soul, uses_kanban_tools
 from .store import KanbanStore
@@ -163,6 +163,9 @@ class Dispatcher:
                         soul_runtime = parse_soul(w.soul_md).frontmatter.get("runtime", "").lower()
                         if soul_runtime in {"llm", "noop"}:
                             continue
+                    # Der Reparatur-Worker bleibt frei fuer Reparaturen (faults.py)
+                    if REPAIR_SKILL in w.skills and REPAIR_SKILL not in task.required_skills:
+                        continue
                     if set(task.required_skills) <= set(w.skills):
                         candidates.append(w)
 
@@ -348,7 +351,7 @@ class Dispatcher:
                 for n in self.config.secret_allowlist:
                     if n in source:
                         secrets_env[n] = source[n]
-            injected = tuple(secrets_env.values())
+            injected = secret_values(secrets_env)
 
             # Use specific log function logic here to only log names of secrets
             await self.service.ledger.append(

@@ -8,7 +8,7 @@ Gilt für `runtime: opencode` im SOUL-Frontmatter. Andere Runtimes ändern sich 
 |---|---|---|
 | Aufruf | `orchestrator/kanban/worker_entry.py` (`_run_opencode`) | Startet `opencode run --format json --pure`, Zeitlimit, strukturierte Ausgabe |
 | Konfiguration | `config/opencode/opencode.json` | Standardmodell `freellmapi/auto` (kostenlose Anbieter), Provider Ollama und freellmapi über den Relay, Berechtigungen, Vault-MCP |
-| Image | `docker/opencode-worker/Dockerfile` | git, Node, `opencode-ai@1.19.6` per npm (Snap-Version läuft im Container nicht) |
+| Image | `docker/opencode-worker/Dockerfile` | git, Node, ripgrep (Dateisuche von OpenCode), `opencode-ai@1.19.6` per npm (Snap-Version läuft im Container nicht) |
 | Relay | `docker/model-relay/` | Reicht nur Port 3001 (freellmapi) und 11434 (ollama) weiter |
 | Sandbox | `orchestrator/kanban/sandbox.py` | Nur für OpenCode: internes Netz, kein Host-Gateway, Mounts nur lesend |
 

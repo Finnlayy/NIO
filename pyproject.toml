@@ -52,7 +52,7 @@ packages = ["core", "core.prompt_optimizer", "orchestrator", "orchestrator.kanba
 
 [tool.setuptools.package-data]
 "orchestrator" = ["provider_catalog.json"]
-"orchestrator.kanban" = ["sql/*.sql"]
+"orchestrator.kanban" = ["sql/*.sql", "fault_catalog.json"]
 "orchestrator.telegram" = ["sql/*.sql"]
 
 # ----------------------------------------------------------------------------

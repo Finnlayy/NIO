@@ -78,6 +78,9 @@ class KanbanConfig:
     # Circuit-Breaker
     breaker_threshold: int = 3
     breaker_cooldown_s: float = 600.0
+    # Selbstreparatur (faults.py): aus = Fehler nur erkennen und anzeigen
+    self_repair: bool = True
+    meta_breaker_threshold: int = 2
     # Sandbox-Gate (fail-closed): ohne gruenes Gate kein Merge des Worker-Branches
     gate_script: Path = _REPO_ROOT / "tools" / "selfcode" / "sandbox_gate.py"
     gate_timeout_s: float = 900.0
@@ -136,6 +139,8 @@ class KanbanConfig:
             max_concurrent=max(1, _int(e, "NIO_KANBAN_MAX_CONCURRENT", 1)),
             breaker_threshold=max(1, _int(e, "NIO_KANBAN_BREAKER_THRESHOLD", 3)),
             breaker_cooldown_s=_float(e, "NIO_KANBAN_BREAKER_COOLDOWN_S", 600.0),
+            self_repair=e.get("NIO_KANBAN_SELF_REPAIR", "1").strip() != "0",
+            meta_breaker_threshold=max(1, _int(e, "NIO_KANBAN_META_BREAKER", 2)),
             gate_script=_path(e, "NIO_KANBAN_GATE_SCRIPT", root, "tools/selfcode/sandbox_gate.py"),
             gate_timeout_s=_float(e, "NIO_KANBAN_GATE_TIMEOUT_S", 900.0),
             workspace_dir=_path(e, "NIO_KANBAN_WORKSPACE", root, "workspace/kanban"),

@@ -1,0 +1,556 @@
+[
+  {
+    "id": "EXEC-01",
+    "category": "execute",
+    "title": "Geschützter Pfad geändert",
+    "probability": "mittel",
+    "damage": "mittel",
+    "early_detection": "Sandbox-Gate stoppt in Stufe policy",
+    "signatures": [
+      "failed_stage\\W+policy"
+    ],
+    "ladder": [],
+    "automated_action": "Bleibt geparkt, Alarm an Finn",
+    "mitigation": "Diff auf dem Branch kanban/rejected/… prüfen und selbst übernehmen. Der Schutz ist Absicht.",
+    "scope": "task",
+    "restart": false,
+    "meta_trigger": false,
+    "example": {
+      "reason": "sandbox gate parked: sandbox gate failed (exit 1): {\"passed\": false, \"failed_stage\": \"policy\"}",
+      "exit_code": null,
+      "stderr": ""
+    }
+  },
+  {
+    "id": "EXEC-02",
+    "category": "execute",
+    "title": "Sandbox-Gate selbst gestört",
+    "probability": "niedrig",
+    "damage": "hoch",
+    "early_detection": "Gate-Skript fehlt, läuft in die Zeitgrenze oder endet mit Exit 2",
+    "signatures": [
+      "sandbox gate (missing|timeout|error)",
+      "sandbox gate failed \\(exit (?!1\\))",
+      "sandbox gate exit 0 but",
+      "gate/merge error",
+      "sandbox gate parked: sandbox gate failed"
+    ],
+    "ladder": [],
+    "automated_action": "Kein Merge, Alarm an Finn",
+    "mitigation": "Gate von Hand starten (tools/selfcode/sandbox_gate.py). Das Gate ist geschützt und wird nie automatisch geändert.",
+    "scope": "task",
+    "restart": false,
+    "meta_trigger": true,
+    "example": {
+      "reason": "sandbox gate parked: sandbox gate timeout (>120s)",
+      "exit_code": null,
+      "stderr": ""
+    }
+  },
+  {
+    "id": "EXEC-03",
+    "category": "execute",
+    "title": "Änderung fällt durch Tests",
+    "probability": "hoch",
+    "damage": "mittel",
+    "early_detection": "Gate rot in compile, unittest oder smoke",
+    "signatures": [
+      "sandbox gate failed \\(exit 1\\)"
+    ],
+    "ladder": [
+      "retry",
+      "repair"
+    ],
+    "automated_action": "Neuer Versuch mit Fehlertext, dann Reparatur-Worker",
+    "mitigation": "Prüfen, ob die Tests schon auf dem Zielzweig rot sind.",
+    "scope": "task",
+    "restart": false,
+    "meta_trigger": true,
+    "example": {
+      "reason": "sandbox gate failed (exit 1): {\"passed\": false, \"failed_stage\": \"unittest\"}",
+      "exit_code": 0,
+      "stderr": ""
+    }
+  },
+  {
+    "id": "EXEC-04",
+    "category": "execute",
+    "title": "Merge-Konflikt",
+    "probability": "mittel",
+    "damage": "niedrig",
+    "early_detection": "git merge bricht ab",
+    "signatures": [
+      "git merge failed"
+    ],
+    "ladder": [
+      "retry"
+    ],
+    "automated_action": "Neuer Versuch vom aktuellen Stand",
+    "mitigation": "Kleinere Aufgaben, weniger parallele Läufe im selben Repo.",
+    "scope": "task",
+    "restart": false,
+    "meta_trigger": true,
+    "example": {
+      "reason": "git merge failed: CONFLICT (content)",
+      "exit_code": 0,
+      "stderr": ""
+    }
+  },
+  {
+    "id": "SYS-01",
+    "category": "system",
+    "title": "Datenträger voll",
+    "probability": "mittel",
+    "damage": "sehr hoch",
+    "early_detection": "Schreibfehler ENOSPC in Worker- oder Dispatcher-Ausgabe",
+    "signatures": [
+      "No space left on device",
+      "\\bENOSPC\\b",
+      "database or disk is full"
+    ],
+    "ladder": [],
+    "automated_action": "Keine Reparatur, Alarm an Finn",
+    "mitigation": "Platz schaffen (alte Läufe unter workspace/kanban/runs, Docker-Images), danach Breaker zurücksetzen.",
+    "scope": "task",
+    "restart": false,
+    "meta_trigger": true,
+    "example": {
+      "reason": "[Errno 28] No space left on device",
+      "exit_code": null,
+      "stderr": ""
+    }
+  },
+  {
+    "id": "SYS-02",
+    "category": "system",
+    "title": "Container oder Laufzeit fehlt",
+    "probability": "mittel",
+    "damage": "hoch",
+    "early_detection": "Docker-Daemon nicht erreichbar, Image oder OpenCode fehlt",
+    "signatures": [
+      "Cannot connect to the Docker daemon",
+      "Unable to find image",
+      "docker: Error response",
+      "opencode_not_found",
+      "No such file or directory: '(docker|opencode)'",
+      "\\(exit 125\\)",
+      "Subprocess-Sandbox unterstuetzt nur"
+    ],
+    "ladder": [],
+    "automated_action": "Keine Reparatur, Alarm an Finn",
+    "mitigation": "Docker starten bzw. Worker-Image bauen (docs/kanban/OPENCODE.md).",
+    "scope": "task",
+    "restart": false,
+    "meta_trigger": true,
+    "example": {
+      "reason": "opencode_not_found",
+      "exit_code": null,
+      "stderr": ""
+    }
+  },
+  {
+    "id": "SYS-03",
+    "category": "system",
+    "title": "Zugangsdaten fehlen oder abgelehnt",
+    "probability": "mittel",
+    "damage": "hoch",
+    "early_detection": "HTTP 401/403, fehlender Schlüssel",
+    "signatures": [
+      "\\b(HTTP|status|error|code)[ :=]*(401|403)\\b",
+      "\\bunauthorized\\b",
+      "invalid api[ _-]?key",
+      "missing (api[ _-]?key|credentials?)",
+      "Permission denied \\(publickey",
+      "provider_credentials?_missing"
+    ],
+    "ladder": [],
+    "automated_action": "Keine Reparatur, Alarm an Finn",
+    "mitigation": "Schlüssel in der Umgebung setzen. NIO vergibt sich nie selbst Zugänge.",
+    "scope": "task",
+    "restart": false,
+    "meta_trigger": true,
+    "example": {
+      "reason": "HTTP 401 Unauthorized",
+      "exit_code": null,
+      "stderr": ""
+    }
+  },
+  {
+    "id": "SYS-04",
+    "category": "system",
+    "title": "Datenbank oder Dienst kurz nicht erreichbar",
+    "probability": "mittel",
+    "damage": "mittel",
+    "early_detection": "Gesperrte Datenbank, abgewiesene Verbindung",
+    "signatures": [
+      "database is locked",
+      "Connection refused",
+      "Connection reset",
+      "Temporary failure in name resolution"
+    ],
+    "ladder": [
+      "retry"
+    ],
+    "automated_action": "Ein neuer Versuch, danach Alarm",
+    "mitigation": "Dienst prüfen; bei Wiederholung Last oder Sperren untersuchen.",
+    "scope": "task",
+    "restart": false,
+    "meta_trigger": true,
+    "example": {
+      "reason": "database is locked",
+      "exit_code": null,
+      "stderr": ""
+    }
+  },
+  {
+    "id": "SYS-05",
+    "category": "system",
+    "title": "Speicher erschöpft",
+    "probability": "niedrig",
+    "damage": "hoch",
+    "early_detection": "MemoryError oder Abbruch mit Exit 137",
+    "signatures": [
+      "\\bMemoryError\\b",
+      "Cannot allocate memory",
+      "\\bOOM\\b",
+      "\\(exit 137\\)",
+      "failed with 137\\b"
+    ],
+    "ladder": [
+      "retry"
+    ],
+    "automated_action": "Ein neuer Versuch, danach Alarm",
+    "mitigation": "NIO_KANBAN_MEMORY anheben oder die Aufgabe zerlegen.",
+    "scope": "task",
+    "restart": false,
+    "meta_trigger": true,
+    "example": {
+      "reason": "no result (exit 137)",
+      "exit_code": 137,
+      "stderr": ""
+    }
+  },
+  {
+    "id": "SYS-06",
+    "category": "system",
+    "title": "Herzschlag verloren",
+    "probability": "mittel",
+    "damage": "mittel",
+    "early_detection": "Reaper findet einen Lauf ohne Lebenszeichen",
+    "signatures": [
+      "heartbeat lost"
+    ],
+    "ladder": [
+      "retry"
+    ],
+    "automated_action": "Ein neuer Versuch, danach Alarm",
+    "mitigation": "Host-Neustart oder Absturz des Dispatchers prüfen.",
+    "scope": "task",
+    "restart": false,
+    "meta_trigger": true,
+    "example": {
+      "reason": "heartbeat lost",
+      "exit_code": null,
+      "stderr": ""
+    }
+  },
+  {
+    "id": "SYS-07",
+    "category": "system",
+    "title": "Kein Worker mit passendem Skill",
+    "probability": "hoch",
+    "damage": "mittel",
+    "early_detection": "Aufgabe steht auf ready, kein Worker hat die Skills",
+    "signatures": [
+      "^Kein Worker fuer Skills"
+    ],
+    "ladder": [],
+    "automated_action": "Alarm statt stillem Warten",
+    "mitigation": "Worker mit dem Skill anlegen (kanban worker create) oder den Skill an der Aufgabe korrigieren.",
+    "scope": "task",
+    "restart": false,
+    "meta_trigger": false,
+    "example": {
+      "reason": "Kein Worker fuer Skills: modbus",
+      "exit_code": null,
+      "stderr": ""
+    }
+  },
+  {
+    "id": "SYS-08",
+    "category": "system",
+    "title": "Interner Fehler im Dispatcher",
+    "probability": "niedrig",
+    "damage": "sehr hoch",
+    "early_detection": "Ausnahme im Kern statt im Worker",
+    "signatures": [
+      "^Internal error:",
+      "^Dispatcher-Tick:"
+    ],
+    "ladder": [
+      "repair"
+    ],
+    "automated_action": "Reparatur-Worker im NIO-Repo, wirksam nach Neustart",
+    "mitigation": "Ursache im Kanban-Code beheben und mit einem Test absichern.",
+    "scope": "nio",
+    "restart": true,
+    "meta_trigger": true,
+    "example": {
+      "reason": "Internal error: 'NoneType' object has no attribute 'uid'",
+      "exit_code": null,
+      "stderr": ""
+    }
+  },
+  {
+    "id": "EXEC-05",
+    "category": "execute",
+    "title": "Ziel-Repo nicht bereit",
+    "probability": "mittel",
+    "damage": "mittel",
+    "early_detection": "Worktree, Branch oder Arbeitsstand des Ziel-Repos passt nicht",
+    "signatures": [
+      "git worktree setup failed",
+      "target checkout",
+      "worktree status failed",
+      "workdir_not_git_repo"
+    ],
+    "ladder": [],
+    "automated_action": "Kein Merge, Alarm an Finn",
+    "mitigation": "Offene Änderungen im Ziel-Repo sichern und einen Branch auschecken. NIO verwirft dort nichts selbst.",
+    "scope": "task",
+    "restart": false,
+    "meta_trigger": true,
+    "example": {
+      "reason": "sandbox gate parked: target checkout is not clean",
+      "exit_code": null,
+      "stderr": ""
+    }
+  },
+  {
+    "id": "EXEC-06",
+    "category": "execute",
+    "title": "Zeitgrenze erreicht",
+    "probability": "mittel",
+    "damage": "mittel",
+    "early_detection": "Lauf endet an Frist oder Sicherheitsnetz",
+    "signatures": [
+      "deadline exceeded",
+      "opencode_timeout",
+      "Safety-Netz",
+      "timed out"
+    ],
+    "ladder": [],
+    "automated_action": "Kein Neustart in dieselbe Uhr, Alarm an Finn",
+    "mitigation": "Aufgabe zerlegen oder die Grenze anheben.",
+    "scope": "task",
+    "restart": false,
+    "meta_trigger": false,
+    "example": {
+      "reason": "opencode_timeout",
+      "exit_code": null,
+      "stderr": ""
+    }
+  },
+  {
+    "id": "EXEC-07",
+    "category": "execute",
+    "title": "Erledigt gemeldet ohne Ergebnis",
+    "probability": "hoch",
+    "damage": "hoch",
+    "early_detection": "Kein Commit und kein erfolgreicher Werkzeugaufruf",
+    "signatures": [
+      "hollow_completion",
+      "worktree has uncommitted changes"
+    ],
+    "ladder": [
+      "retry"
+    ],
+    "automated_action": "Ein neuer Versuch mit Hinweis, danach Alarm",
+    "mitigation": "Aufgabe genauer fassen oder ein stärkeres Modell zuweisen.",
+    "scope": "task",
+    "restart": false,
+    "meta_trigger": false,
+    "example": {
+      "reason": "hollow_completion",
+      "exit_code": 0,
+      "stderr": ""
+    }
+  },
+  {
+    "id": "SHELL-05",
+    "category": "shell",
+    "title": "Programm nicht installiert",
+    "probability": "mittel",
+    "damage": "mittel",
+    "early_detection": "Shell findet einen Befehl ohne Pfad nicht",
+    "signatures": [
+      "^[^\\n:]+: (line )?\\d+: [\\w+-]+: (command )?not found$"
+    ],
+    "ladder": [],
+    "automated_action": "Keine Reparatur, Alarm an Finn",
+    "mitigation": "Programm ins Worker-Image aufnehmen oder die Aufgabe anders lösen. NIO baut keine Attrappe.",
+    "scope": "task",
+    "restart": false,
+    "meta_trigger": false,
+    "example": {
+      "reason": "Command failed with 127",
+      "exit_code": 1,
+      "stderr": "mitschnitt.sh: 3: tcpdump: not found"
+    }
+  },
+  {
+    "id": "SHELL-01",
+    "category": "shell",
+    "title": "Befehl oder Datei nicht gefunden",
+    "probability": "hoch",
+    "damage": "mittel",
+    "early_detection": "Exit 127 oder ENOENT",
+    "signatures": [
+      "command not found",
+      "\\bnot found$",
+      "failed with 127\\b",
+      "\\[Errno 2\\]",
+      "No such file or directory",
+      "ModuleNotFoundError"
+    ],
+    "ladder": [
+      "repair"
+    ],
+    "automated_action": "Reparatur-Worker",
+    "mitigation": "Pfad oder Skript im Repo korrigieren. Fehlt ein Programm im Image, meldet der Worker das.",
+    "scope": "task",
+    "restart": false,
+    "meta_trigger": true,
+    "example": {
+      "reason": "Command failed with 127",
+      "exit_code": 1,
+      "stderr": "sh: 1: scripts/fehlt.sh: not found"
+    }
+  },
+  {
+    "id": "SHELL-02",
+    "category": "shell",
+    "title": "Keine Ausführungs- oder Schreibrechte",
+    "probability": "mittel",
+    "damage": "mittel",
+    "early_detection": "Exit 126 oder EACCES",
+    "signatures": [
+      "Permission denied",
+      "failed with 126\\b",
+      "\\[Errno 13\\]",
+      "Read-only file system"
+    ],
+    "ladder": [
+      "repair"
+    ],
+    "automated_action": "Reparatur-Worker",
+    "mitigation": "Ausführungsbit im Repo setzen oder den Schreibort korrigieren. Rechte des Containers bleiben unverändert.",
+    "scope": "task",
+    "restart": false,
+    "meta_trigger": true,
+    "example": {
+      "reason": "Command failed with 126",
+      "exit_code": 1,
+      "stderr": "sh: 1: ./lauf.sh: Permission denied"
+    }
+  },
+  {
+    "id": "SHELL-03",
+    "category": "shell",
+    "title": "Syntaxfehler in Skript oder Befehl",
+    "probability": "mittel",
+    "damage": "mittel",
+    "early_detection": "Meldung des Interpreters",
+    "signatures": [
+      "syntax error",
+      "SyntaxError",
+      "unexpected (EOF|end of file|token)",
+      "unterminated quoted string"
+    ],
+    "ladder": [
+      "repair"
+    ],
+    "automated_action": "Reparatur-Worker",
+    "mitigation": "Skript korrigieren und einen Test ergänzen.",
+    "scope": "task",
+    "restart": false,
+    "meta_trigger": true,
+    "example": {
+      "reason": "Command failed with 2",
+      "exit_code": 1,
+      "stderr": "demo.sh: 3: Syntax error: end of file unexpected"
+    }
+  },
+  {
+    "id": "SHELL-04",
+    "category": "shell",
+    "title": "Befehl endet mit Fehlercode",
+    "probability": "hoch",
+    "damage": "mittel",
+    "early_detection": "Exit-Code ungleich 0 ohne bekanntes Muster",
+    "signatures": [
+      "Command failed with -?\\d+",
+      "opencode_exit_-?\\d+"
+    ],
+    "ladder": [
+      "retry",
+      "repair"
+    ],
+    "automated_action": "Neuer Versuch, dann Reparatur-Worker",
+    "mitigation": "Ursache aus stderr ableiten, nicht den Exit-Code verschlucken.",
+    "scope": "task",
+    "restart": false,
+    "meta_trigger": true,
+    "example": {
+      "reason": "Command failed with 1",
+      "exit_code": 1,
+      "stderr": "AssertionError: Summe stimmt nicht"
+    }
+  },
+  {
+    "id": "EXEC-08",
+    "category": "execute",
+    "title": "Worker endet ohne Ergebnis",
+    "probability": "mittel",
+    "damage": "mittel",
+    "early_detection": "result.json fehlt oder Prozess abgestürzt",
+    "signatures": [
+      "no result \\(exit",
+      "^exit code -?\\d+",
+      "^SIGTERM$"
+    ],
+    "ladder": [
+      "retry"
+    ],
+    "automated_action": "Ein neuer Versuch, danach Alarm",
+    "mitigation": "stderr des Laufs unter workspace/kanban/runs ansehen.",
+    "scope": "task",
+    "restart": false,
+    "meta_trigger": true,
+    "example": {
+      "reason": "no result (exit 1)",
+      "exit_code": 1,
+      "stderr": ""
+    }
+  },
+  {
+    "id": "SYS-99",
+    "category": "system",
+    "title": "Unbekannter Fehler",
+    "probability": "mittel",
+    "damage": "mittel",
+    "early_detection": "Passt auf kein Muster dieser Liste",
+    "signatures": [],
+    "ladder": [],
+    "automated_action": "Keine Reparatur auf Verdacht, Alarm an Finn",
+    "mitigation": "Muster im Katalog ergänzen (orchestrator/kanban/fault_catalog.json).",
+    "scope": "task",
+    "restart": false,
+    "meta_trigger": false,
+    "example": {
+      "reason": "voellig neue Meldung",
+      "exit_code": null,
+      "stderr": ""
+    }
+  }
+]

@@ -77,6 +77,8 @@ const entries = [
   "kanban/TaskDialog.tsx",
   "kanban/UndoToast.tsx",
   "kanban/KanbanBoard.tsx",
+  "faults/FaultMatrix.tsx",
+  "apollo/proxy.ts",
   "telegram/state.ts",
   "telegram/proxy.ts",
   "telegram/Panels.tsx",

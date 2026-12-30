@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -21,7 +22,7 @@ from orchestrator.kanban.decomposer import ChecklistDecomposer
 from orchestrator.kanban.dispatcher import Dispatcher
 from orchestrator.kanban.models import KanbanBoard, KanbanTask, TaskStatus, Worker, WorkerStatus
 from orchestrator.kanban.notify import NullNotifier
-from orchestrator.kanban.redact import REDACTED, redact
+from orchestrator.kanban.redact import REDACTED, redact, secret_names, secret_values
 from orchestrator.kanban.sandbox import SandboxResult, SandboxSpec, _ProcessSandbox
 from orchestrator.kanban.soul import uses_kanban_tools
 from orchestrator.kanban.store import SqliteKanbanStore
@@ -43,6 +44,11 @@ class TestRedactHelper(unittest.TestCase):
         self.assertNotIn(SECRET_A[:-2], json.dumps(out))
         self.assertNotIn(SECRET_B, json.dumps(out))
         self.assertEqual(out["a"], f"x{REDACTED}y")
+
+    def test_timeout_is_not_a_secret(self) -> None:
+        # Als Geheimnis behandelt zerstoerte "1750" jede Zahl mit diesen Ziffern in result.json.
+        env = {"NIO_KANBAN_OPENCODE_TIMEOUT_S": "1750", "FREELLMAPI_KEY": "geheim"}
+        self.assertEqual((secret_names(env), secret_values(env)), ("FREELLMAPI_KEY", ("geheim",)))
 
     def test_empty_secret_is_ignored(self) -> None:
         self.assertEqual(redact("abc", [""]), "abc")
@@ -243,6 +249,21 @@ class TestDispatcherRedacts(unittest.IsolatedAsyncioTestCase):
         sandbox, dump = await self._run("command")
         self.assertNotIn("NIO_KANBAN_TASK_TOKEN", sandbox.specs[0].secrets)
         self._assert_clean(sandbox, dump)
+
+    async def test_timeout_value_does_not_break_the_result(self) -> None:
+        # Kurzer Steuerwert: geschwaerzt wuerde aus der Zahl 19001 ungueltiges JSON, der Lauf gaelte als "no result".
+        class NumberSandbox(LeakySandbox):
+            async def run(self, spec, *, on_heartbeat):
+                result = await super().run(spec, on_heartbeat=on_heartbeat)
+                (result.out_dir / "result.json").write_text(json.dumps({"status": "completed", "result_payload": {"ms": 19001}, "reason": ""}))
+                return result
+
+        name = "NIO_KANBAN_OPENCODE_TIMEOUT_S"
+        self.config = replace(self.config, secret_allowlist=(name,))
+        with mock.patch.dict(os.environ, {name: "900"}), mock.patch(f"{__name__}.LeakySandbox", NumberSandbox):
+            await self._run("opencode")
+        task = await self.store.get_task("t-000000000001")
+        self.assertEqual((task.status, task.result_payload.get("ms")), (TaskStatus.COMPLETED, 19001))
 
 
 if __name__ == "__main__":

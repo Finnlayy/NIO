@@ -73,6 +73,16 @@ class KanbanApiTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.config.stop_file.exists())
         self.assertEqual(self.client.delete("/api/v1/kanban/stop", headers=headers).status_code, 200)
 
+    def test_fault_matrix_routes(self) -> None:
+        headers = {"Authorization": f"Bearer {self.api_token}"}
+        self.assertEqual(self.client.get("/api/v1/faults").status_code, 401)
+        matrix = self.client.get("/api/v1/faults", headers=headers).json()
+        self.assertTrue(all(f["breaker"] == "closed" for f in matrix["faults"]))
+        self.assertTrue(self.client.post("/api/v1/faults/SHELL-01/test", headers=headers).json()["ok"])
+        self.assertEqual(self.client.post("/api/v1/faults/SHELL-01/reset", headers=headers).json(), {"ok": True, "closed": 0})
+        self.assertEqual(self.client.post("/api/v1/faults/NIX-01/test", headers=headers).status_code, 404)
+        self.assertEqual(self.client.post("/api/v1/faults/NIX-01/reset", headers=headers).status_code, 404)
+
     def test_model_parity(self) -> None:
         """Pydantic-Out-Modelle muessen 1:1 die Felder der Dataclasses haben."""
         mapping = {
