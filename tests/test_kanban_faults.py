@@ -11,7 +11,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from orchestrator.kanban.config import KanbanConfig
-from orchestrator.kanban.faults import FaultMonitor, classify, drill, load_catalog
+from orchestrator.kanban.faults import MAX_STEPS_PER_TASK, FaultMonitor, classify, drill, load_catalog
 from orchestrator.kanban.models import REPAIR_SKILL, TaskStatus
 from orchestrator.kanban.runtime import build_runtime
 from orchestrator.kanban.sandbox import SubprocessSandbox
@@ -96,9 +96,9 @@ class TestFaultMonitor(unittest.IsolatedAsyncioTestCase):
     async def add_repairer(self):
         await self.rt.service.create_worker(uid="reparatur", name="R", skills=[REPAIR_SKILL], soul_md=OPENCODE_SOUL, actor="test")
 
-    async def new_task(self, title="T"):
+    async def new_task(self, title="T", repo=None):
         return (await self.rt.service.create_task(board_id=self.board.id, title=title, status=TaskStatus.READY,
-                                                  workspace_repo=str(self.repo), actor="test")).id
+                                                  workspace_repo=str(repo or self.repo), actor="test")).id
 
     async def fail(self, task_id, reason, stderr="", times=1):
         """Laesst den Task so scheitern, wie der Dispatcher es meldet."""
@@ -316,6 +316,62 @@ class TestFaultMonitor(unittest.IsolatedAsyncioTestCase):
         await self.monitor.tick()
         self.assertEqual(self.incident().status, "open")
         self.assertEqual(len(await self.rt.store.list_tasks()), 1)
+
+    async def test_switch_off_also_stops_running_repairs(self):
+        await self.add_repairer()
+        self.monitor = self.new_monitor(meta_breaker_threshold=9)  # zwei Fehler zugleich, ohne Meta-Breaker
+        waiting = await self.new_task()  # Fix gemergt, wartet auf den Neustart
+        await self.fail(waiting, "Internal error: kaputt", times=3)
+        await self.monitor.tick()
+        await self.merge_repair(self.incident().repair_task_id)
+        await self.monitor.tick()
+        running = await self.new_task()  # Reparatur fertig, Probelauf stuende an
+        await self.fail(running, "Command failed with 127", times=3)
+        await self.monitor.tick()
+        await self.merge_repair(self.incident().repair_task_id)
+
+        self.monitor = self.new_monitor(self_repair=False, meta_breaker_threshold=9)
+        await self.monitor.tick()
+        self.assertEqual([await self.status(t) for t in (waiting, running)], [TaskStatus.BLOCKED] * 2)
+
+        self.monitor = self.new_monitor(meta_breaker_threshold=9)  # wieder eingeschaltet: geht dort weiter
+        await self.monitor.tick()
+        self.assertEqual([await self.status(t) for t in (waiting, running)], [TaskStatus.READY] * 2)
+
+    async def test_switch_off_keeps_waiting_tasks_blocked(self):
+        await self.add_repairer()
+        first, second = await self.new_task("a"), await self.new_task("b")
+        for task_id in (first, second):
+            await self.fail(task_id, "Command failed with 1", "Summe falsch", times=3)
+        await self.monitor.tick()
+        await self.finish(first)
+        self.monitor = self.new_monitor(self_repair=False)
+        await self.monitor.tick()
+        self.assertEqual(await self.status(second), TaskStatus.BLOCKED)
+
+    async def test_step_budget_survives_changing_faults(self):
+        await self.add_repairer()
+        task_id = await self.new_task()
+        await self.fail(task_id, "Command failed with 1", "Ausgabe A", times=3)
+        await self.monitor.tick()
+        probes = 0
+        while await self.status(task_id) == TaskStatus.READY and probes < 10:
+            probes += 1
+            reason = "hollow_completion" if probes % 2 else "Command failed with 1"
+            await self.fail(task_id, reason, "Ausgabe " + "ABCDEFGHIJK"[probes])
+            await self.monitor.tick()
+        self.assertEqual(self.incident().status, "escalated")
+        self.assertLessEqual(probes, MAX_STEPS_PER_TASK)
+
+    async def test_same_error_in_another_repo_is_its_own_incident(self):
+        await self.add_repairer()
+        other = Path(self.tmp.name) / "other"
+        git(self.repo, "clone", "-q", str(self.repo), str(other))
+        for repo in (self.repo, other):
+            await self.fail(await self.new_task(repo=repo), "Command failed with 127", "sh: lauf.sh: not found", times=3)
+        await self.monitor.tick()
+        repairs = [await self.rt.store.get_task(i.repair_task_id) for i in self.monitor.incidents.values()]
+        self.assertEqual({r.workspace_repo for r in repairs}, {str(self.repo), str(other)})
 
     async def test_repair_worker_takes_no_ordinary_tasks(self):
         await self.rt.store.cas_worker("arbeiter", None, {"status": "disabled"})

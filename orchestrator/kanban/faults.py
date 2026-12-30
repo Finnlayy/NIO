@@ -92,6 +92,8 @@ class Incident:
     note: str = ""
     created_at: str = field(default_factory=utc_now_iso)
     updated_at: str = field(default_factory=utc_now_iso)
+    # Aufgaben, die inzwischen an einem anderen Fehler haengen; ihre Schritte zaehlen weiter zum Budget.
+    past_task_ids: list[str] = field(default_factory=list)
 
     @property
     def active(self) -> bool:
@@ -153,7 +155,7 @@ class FaultMonitor:
     async def tick(self) -> None:
         async with self._lock:
             await self._pull()
-            if not self._restart_checked:
+            if self.config.self_repair and not self._restart_checked:
                 # Erster Takt dieses Prozesses: gemergte Fixes am Dispatcher sind jetzt geladen.
                 self._restart_checked = True
                 for incident in [i for i in self.incidents.values() if i.status == "restart"]:
@@ -235,7 +237,9 @@ class FaultMonitor:
         if not final or (task and REPAIR_SKILL in task.required_skills):
             return
 
-        print_ = fingerprint(f"{fault.id}|" + _VOLATILE.sub("#", f"{reason}|{evidence[-400:]}"))
+        # Fehler am Projekt gehoeren zu ihrem Repo: eine Reparatur dort sagt nichts ueber ein anderes.
+        repo = task.workspace_repo if task and fault.scope == "task" else ""
+        print_ = fingerprint(f"{fault.id}|{repo}|" + _VOLATILE.sub("#", f"{reason}|{evidence[-400:]}"))
         steps: list[str] = []
         previous = next((i for i in self.incidents.values() if i.active and task_id in i.task_ids), None) if task_id else None
         if previous:
@@ -250,6 +254,7 @@ class FaultMonitor:
                 await self._escalate(previous, f"Reparatur ist gemergt, die Aufgabe scheitert jetzt aber an {fault.id}. {await self._merge_hint(previous)}")
                 return
             previous.task_ids.remove(str(task_id))
+            previous.past_task_ids.append(str(task_id))
             if not previous.task_ids:
                 await self._save(previous, "closed", f"abgelöst durch {fault.id}, Behebung nicht bewiesen")
             else:
@@ -308,6 +313,8 @@ class FaultMonitor:
             return
         if any(t.status == TaskStatus.COMPLETED for t in tasks):
             waiting = [t for t in tasks if t.status == TaskStatus.BLOCKED]
+            if waiting and not self.config.self_repair:
+                return
             for task in waiting:
                 await self._release(task, incident)
             proven = incident.status == "probing"
@@ -322,7 +329,7 @@ class FaultMonitor:
         if repair is None or repair.status == TaskStatus.BLOCKED:
             reason = _clean(repair.block_reason) if repair else "Reparatur-Task fehlt"
             await self._escalate(incident, f"Reparatur gescheitert: {reason[:300]}")
-        elif repair.status == TaskStatus.COMPLETED and not self.halted:
+        elif repair.status == TaskStatus.COMPLETED and self.config.self_repair and not self.halted:
             if not await asyncio.to_thread(_merge_commit, repair):
                 await self._escalate(incident, "Reparatur-Worker meldet fertig, hat aber nichts eingebracht")
             elif added := await asyncio.to_thread(_added_files, repair):
@@ -374,7 +381,7 @@ class FaultMonitor:
             tried = f" nach {', '.join(incident.steps)}" if incident.steps else ""
             await self._escalate(incident, f"Kein automatischer Schritt mehr möglich{tried}")
             return
-        used = sum(len(i.steps) for i in self.incidents.values() if set(i.task_ids) & set(incident.task_ids))
+        used = sum(len(i.steps) for i in self.incidents.values() if {*i.task_ids, *i.past_task_ids} & set(incident.task_ids))
         if used >= MAX_STEPS_PER_TASK:
             await self._escalate(incident, f"Schon {used} automatische Schritte für diese Aufgabe")
             return
