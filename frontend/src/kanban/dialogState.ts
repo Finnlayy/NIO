@@ -17,7 +17,6 @@ export function createDraft(
   today: string
 ): TaskDraft {
   if (task) {
-    // Return a deep copy of the relevant fields for editing
     return {
       title: task.title,
       description: task.description,
@@ -28,7 +27,6 @@ export function createDraft(
       checklist: task.checklist.map((item) => ({ ...item })),
     };
   }
-  // New task draft
   return {
     title: "",
     description: "",
@@ -42,7 +40,6 @@ export function createDraft(
 
 export function isDirty(draft: TaskDraft, original: KanbanTask | null): boolean {
   if (!original) {
-    // For a new task, it's dirty if any user input is present
     return (
       draft.title.trim() !== "" ||
       draft.description.trim() !== "" ||
@@ -53,13 +50,12 @@ export function isDirty(draft: TaskDraft, original: KanbanTask | null): boolean 
     );
   }
 
-  // Deep comparison for edits
   if (draft.title !== original.title) return true;
   if (draft.description !== original.description) return true;
   if (draft.status !== original.status) return true;
   if (draft.assigneeId !== original.assigneeId) return true;
   if (draft.dueDate !== original.dueDate) return true;
-  
+
   if (draft.labelIds.length !== original.labelIds.length) return true;
   const originalLabels = new Set(original.labelIds);
   if (!draft.labelIds.every(id => originalLabels.has(id))) return true;
@@ -91,16 +87,14 @@ export function validateDraft(draft: TaskDraft): ValidationSuccess | ValidationF
   if (!title) {
     errors.title = "Titel darf nicht leer sein";
   }
-  
+
   title = title.slice(0, 200);
 
   let dueDate = draft.dueDate;
   if (dueDate !== null && !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) {
-    // If somehow an invalid date format arrives, clear it
     dueDate = null;
   }
 
-  // Filter out checklist items with empty titles
   const validChecklist = draft.checklist
     .filter(item => item.title.trim() !== "")
     .map(item => ({ ...item, title: item.title.trim() }));

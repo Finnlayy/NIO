@@ -11,6 +11,7 @@ import { UndoToast } from "./UndoToast";
 import { kanbanHotkey } from "./hotkeys";
 import { columnTasks, filterTasks } from "./board-logic";
 import { Plus } from "lucide-react";
+import { MainWindowLink } from "../components/MainWindowLink";
 
 export const KanbanBoard: React.FC = () => {
   const hydrate = useKanbanStore(s => s.hydrate);
@@ -23,7 +24,7 @@ export const KanbanBoard: React.FC = () => {
   const [ds] = useState(() => createDragState());
   // Need to force re-render when drag state changes
   const [, forceRender] = useState({});
-  
+
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [dialogInitialStatus, setDialogInitialStatus] = useState<TaskStatus>("backlog");
@@ -67,6 +68,7 @@ export const KanbanBoard: React.FC = () => {
       if (e.key === "Escape" && ds.active) {
         ds.cancel();
         forceRender({});
+        return;
       }
 
       // Menus/popovers listen on window too, so they cannot stop this listener; ask the DOM instead.
@@ -84,17 +86,20 @@ export const KanbanBoard: React.FC = () => {
         },
         { dialogOpen, menuOpen }
       );
-      
+
       if (action === "new-card") {
         e.preventDefault();
-        
         const focused = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-status]");
-        setEditingTaskId(null);
-        setDialogInitialStatus((focused?.dataset.status as TaskStatus | undefined) ?? hoveredStatus.current ?? "backlog");
-        setDialogOpen(true);
+        const status = (focused?.dataset.status as TaskStatus | undefined) ?? hoveredStatus.current ?? "backlog";
+        handleOpenEditor(null, status);
+      } else if (action === "save") {
+        e.preventDefault();
+        window.dispatchEvent(new Event("kanban:save-dialog"));
+      } else if (action === "close-dialog") {
+        window.dispatchEvent(new Event("kanban:close-dialog"));
       }
     };
-    
+
     const handleDragEnd = () => {
       if (ds.active) {
         ds.cancel();
@@ -108,7 +113,7 @@ export const KanbanBoard: React.FC = () => {
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("dragend", handleDragEnd);
     };
-  }, [ds, dialogOpen]);
+  }, [ds, dialogOpen, handleOpenEditor]);
 
   const currentState = ds.current;
 
@@ -131,17 +136,21 @@ export const KanbanBoard: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          <MainWindowLink />
           {saveFailed && (
             <span role="status" className="text-[11px] font-medium text-amber-400/90 bg-amber-400/10 border border-amber-400/20 px-2 py-1 rounded">
               Nicht lokal gespeichert – Speicher nicht verfügbar
             </span>
           )}
-          <button 
+          <button
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-semibold bg-cyan-500 hover:bg-cyan-400 text-slate-900 transition-colors"
             onClick={() => handleOpenEditor(null, "backlog")}
           >
             <Plus className="w-4 h-4" />
             Neue Karte
+            <span className="hidden sm:inline-flex items-center gap-0.5 text-[9px] font-mono text-cyan-900/50 bg-cyan-100/30 border border-cyan-800/30 px-1 py-0.5 rounded shadow-sm leading-none ml-1">
+              <kbd>C</kbd>
+            </span>
           </button>
         </div>
       </header>
@@ -175,7 +184,7 @@ export const KanbanBoard: React.FC = () => {
           ) : (
             /* Real Columns */
             STATUSES.map(status => (
-              <KanbanColumn 
+              <KanbanColumn
                 key={status}
                 status={status}
                 dragState={currentState}
@@ -188,7 +197,7 @@ export const KanbanBoard: React.FC = () => {
           )}
         </div>
       </main>
-      
+
       {dialogOpen && (
         <TaskDialog
           taskId={editingTaskId}
@@ -196,7 +205,7 @@ export const KanbanBoard: React.FC = () => {
           onClose={() => setDialogOpen(false)}
         />
       )}
-      
+
       <UndoToast />
     </div>
   );

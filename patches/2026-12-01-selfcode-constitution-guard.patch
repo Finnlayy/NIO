@@ -1,0 +1,39 @@
+diff --git a/core/config.py b/core/config.py
+index 1710ac6..b537f64 100644
+--- a/core/config.py
++++ b/core/config.py
+@@ -62,6 +62,15 @@ DEFAULT_HUMAN_ONLY_GLOBS: tuple[str, ...] = (
+     "neu.config.json",
+     "core/policy.py",
+     "core/config.py",
++    # Self-Code-Loop v8.3 (docs/SELFCODE.md): Das Gate und die Tests, die es pruefen,
++    # stehen unter dem Constitution Guard -- die Limb-Policy kennt dieselbe Sperre wie das Gate.
++    "tools/selfcode/*",
++    "tests/test_policy.py",
++    "tests/test_tickets.py",
++    "tests/test_protocol.py",
++    "tests/test_schema_parity.py",
++    "tests/test_selfcode_sandbox_gate.py",
++    "tests/test_kanban_dispatcher_gate.py",
+     ".git/*",
+     ".github/*",
+ )
+diff --git a/neu.config.json b/neu.config.json
+index 5b7d5e5..4873e5f 100644
+--- a/neu.config.json
++++ b/neu.config.json
+@@ -56,6 +56,13 @@
+     "protocol/operations.json",
+     "prompts/core/kernel_system.md",
+     ".git/*",
+-    ".github/*"
++    ".github/*",
++    "tools/selfcode/*",
++    "tests/test_policy.py",
++    "tests/test_tickets.py",
++    "tests/test_protocol.py",
++    "tests/test_schema_parity.py",
++    "tests/test_selfcode_sandbox_gate.py",
++    "tests/test_kanban_dispatcher_gate.py"
+   ]
+ }

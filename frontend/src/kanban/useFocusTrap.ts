@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 
-export function useFocusTrap(active: boolean, initialFocusSelector?: string) {
+export function useFocusTrap(active: boolean) {
   const containerRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
@@ -12,14 +12,13 @@ export function useFocusTrap(active: boolean, initialFocusSelector?: string) {
 
     previousFocusRef.current = document.activeElement as HTMLElement;
 
-    // Focus the first focusable element inside the container
     const focusableElements = container.querySelectorAll(
       'a[href], button, textarea, input, select, [tabindex]:not([tabindex="-1"])'
     );
-    
-    const initial = initialFocusSelector ? container.querySelector<HTMLElement>(initialFocusSelector) : null;
-    if (initial) {
-      initial.focus();
+
+    const titleInput = container.querySelector('input[name="title"]');
+    if (titleInput) {
+      (titleInput as HTMLElement).focus();
     } else if (focusableElements.length > 0) {
       (focusableElements[0] as HTMLElement).focus();
     } else {
@@ -60,13 +59,11 @@ export function useFocusTrap(active: boolean, initialFocusSelector?: string) {
 
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
-      
-      // Attempt to restore focus
       if (previousFocusRef.current && document.body.contains(previousFocusRef.current)) {
         previousFocusRef.current.focus();
       }
     };
-  }, [active, initialFocusSelector]);
+  }, [active]);
 
   return containerRef;
 }

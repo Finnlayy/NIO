@@ -18,9 +18,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Mapping
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from apollo.ciel.manas import (
@@ -34,6 +32,7 @@ from apollo.ciel.manas import (
     classify_blast_radius,
 )
 from core.config import NeuConfig
+from limbs.toolbox_limb import _load_catalog
 from orchestrator.limb_factory import LimbFactory
 from orchestrator.runner import LimbRegistry
 
@@ -109,7 +108,7 @@ class CapabilityResolver:
         self.config = config or NeuConfig.load()
         self.repo_root = self.config.repo_root
         self.limb_registry = limb_registry or LimbRegistry(self.config)
-        self.limb_factory = limb_factory or LimbFactory(self.repo_root)
+        self.limb_factory = limb_factory or LimbFactory(config=self.config)
         self.cold_storage = cold_storage
         self._operations = self._load_operations()
 
@@ -208,8 +207,6 @@ class CapabilityResolver:
 
         # 3. Toolbox-Katalog (externe Tool-Leafs aus docs/knowledge/*/tools/*.md)
         try:
-            from limbs.toolbox_limb import _load_catalog
-
             catalog = _load_catalog(self.repo_root)
             for tool_name, entry in catalog.items():
                 if entry.get("source") == "neu":
@@ -342,6 +339,21 @@ class CapabilityResolver:
                         duration_ms=int((time.monotonic() - t0) * 1000),
                     ),
                 )
+            if not allow_write:
+                reason = "Read-only-Modus: neues Accessory darf nicht nach workspace/limbs/ geschrieben werden."
+                return (
+                    "blocked",
+                    None,
+                    "yellow",
+                    reason,
+                    PrimordialStep(
+                        role="NOIR",
+                        status="blocked",
+                        summary=reason,
+                        evidence=["allow_write=false", "decision=create_new_limb"],
+                        duration_ms=int((time.monotonic() - t0) * 1000),
+                    ),
+                )
             return (
                 "create_new_limb",
                 None,
@@ -443,6 +455,21 @@ class CapabilityResolver:
                     status="blocked",
                     summary=reason,
                     evidence=["matches=0", "auto_create_limb=false"],
+                    duration_ms=int((time.monotonic() - t0) * 1000),
+                ),
+            )
+        if not allow_write:
+            reason = "Read-only-Modus: neues Accessory darf nicht nach workspace/limbs/ geschrieben werden."
+            return (
+                "blocked",
+                None,
+                "yellow",
+                reason,
+                PrimordialStep(
+                    role="NOIR",
+                    status="blocked",
+                    summary=reason,
+                    evidence=["matches=0", "allow_write=false"],
                     duration_ms=int((time.monotonic() - t0) * 1000),
                 ),
             )

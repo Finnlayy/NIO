@@ -1,18 +1,22 @@
-import logging
 import hashlib
+import logging
 import shutil
 from pathlib import Path
+
+from core.policy_bridge import OP_APPLY_MANIFEST, PolicyBridge, file_digest
 
 logger = logging.getLogger(__name__)
 
 class SelfModificationSafety:
     """Safety layer for manifest application: backups, rollback, hash verification."""
 
-    def __init__(self, workspace_root: str = "Architect/workspace"):
+    def __init__(self, workspace_root: str = "Architect/workspace", action_bridge: PolicyBridge | None = None):
         self.workspace_root = Path(workspace_root)
         self.workspace_root.mkdir(parents=True, exist_ok=True)
         self.backup_dir = Path("Architect/runtime/backups")
         self.backup_dir.mkdir(parents=True, exist_ok=True)
+        # Ohne injizierte Brücke ist jede Manifest-Anwendung blockiert (fail-closed).
+        self.action_bridge = action_bridge or PolicyBridge(None)
 
     def create_backup(self, file_path: Path) -> Path:
         """Create a backup of file_path with SHA-256 hash verification."""
@@ -47,7 +51,7 @@ class SelfModificationSafety:
             logger.error("Backup creation failed for %s: %s", file_path, exc)
             return None
 
-    def rollback(self, file_path: Path, backup_file: Path = None) -> bool:
+    def rollback(self, file_path: Path, backup_file: Path | None = None) -> bool:
         """Restore file from backup."""
         file_path = Path(file_path)
         if backup_file is None:
@@ -76,16 +80,37 @@ class SelfModificationSafety:
             logger.error("Rollback failed for %s: %s", file_path, exc)
             return False
 
-    def apply_modification(self, manifest_path: str, base_dir: Path = None) -> tuple:
-        """Apply manifest changes with backup, verification, and rollback capability."""
+    def apply_modification(self, manifest_path: str, base_dir: Path | None = None, approval_ticket_id: str | None = None) -> tuple:
+        """Apply manifest changes with backup, verification, and rollback capability.
+
+        Nach erfolgreicher Validierung und vor jeder Dateiänderung wird die Anwendung
+        über die Policy freigegeben (TIER_2). Ohne Freigabe wirft die Brücke
+        :class:`core.policy_bridge.ApprovalRequired` (Ticket-ID im Feld ``ticket_id``)
+        bzw. :class:`core.policy_bridge.PolicyBlocked`; es wird dann nichts verändert.
+        """
         from core.manifest import Manifest
         from core.manifest_validation import validate_manifest_update
         result = validate_manifest_update(manifest_path, base_dir)
         if not result[0]:
             logger.error("Manifest validation failed before apply: %s", result[1])
             return (False, result[1])
+        arguments = {
+            "manifest_path": str(manifest_path),
+            "manifest_sha256": file_digest(manifest_path),
+            "base_dir": str(base_dir) if base_dir else "",
+        }
+        self.action_bridge.require(OP_APPLY_MANIFEST, arguments, approval_ticket_id)
         manifest = Manifest(manifest_path)
         changes = manifest.extract_changes()
+        if base_dir:
+            # Second line of defence behind the validator, checked before any change:
+            # nothing may resolve outside base_dir (symlinks included).
+            root = Path(base_dir).resolve()
+            for change in changes:
+                file_path_str = change.get("file_path", "")
+                if not (Path(base_dir) / file_path_str).resolve().is_relative_to(root):
+                    logger.error("Manifest path escapes base_dir: %s", file_path_str)
+                    return (False, f"Path escapes base_dir: {file_path_str}")
         applied = []
         backups = {}
         for change in changes:
@@ -125,7 +150,7 @@ class SelfModificationSafety:
                     applied.append(str(file_path) + f" ({change_type}, file not present - expected for create)")
         return (True, f"Applied {len(applied)} changes. Backups: {list(backups.keys())}. Applied: {applied}")
 
-    def validate_after_apply(self, manifest_path: str, base_dir: Path = None) -> bool:
+    def validate_after_apply(self, manifest_path: str, base_dir: Path | None = None) -> bool:
         """Verify all modified files, backups, and checksums after applying manifest."""
         from core.manifest import Manifest
         manifest = Manifest(manifest_path)

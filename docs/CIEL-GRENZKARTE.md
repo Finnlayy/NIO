@@ -1,15 +1,17 @@
 # CIELs Grenzkarte: ein Echo-Auftrag
 
-Stand: 23. Dezember 2026 · Quest `SQ-002` · Arbeitskopie mit Basis `5e2cadf`, einschließlich lokaler Änderungen an der CIEL-Anbindung. Diese Karte beschreibt nicht den Stand einer veröffentlichten Version.
-
-**Auftrag:** `echo: CIEL-Grenzkarte SQ-002`. Im lokalen Lauf wurde die Bridge direkt im Python-Prozess aufgerufen. Runtime und Workspace lagen in temporären Verzeichnissen, die Telemetrie-Verbindung war nicht aktiv und das Anlegen neuer Werkzeuge war gesperrt. Der Lauf brauchte weder ein Modell noch einen externen Dienst.
+Diese Karte beschreibt die Manas-Brücke auf dem aktuellen `main`: Text rein,
+aktiver Limb raus, Result über den Orchestrator. Sie gilt für den deterministischen
+Pfad ohne Modell und ohne externe Dienste.
 
 | Übergabe | Verantwortung | Nachweis |
 |---|---|---|
-| Text → Auswahl | Die [Bridge](../orchestrator/ciel_bridge.py#L203) übergibt den Text an den [Capability Resolver](../orchestrator/capability_resolver.py#L463). Analyse, Katalogsuche und Sicherheitsentscheidung laufen dort deterministisch. | **Im Lauf beobachtet:** `use_existing_limb`, `echo.sys.echo`, grüner Blast Radius. |
-| Auswahl → CIEL-Handler | Die [Initialisierung](../orchestrator/ciel_bridge.py#L124) bindet den Limb-Katalog samt [ausführbarem Handler](../apollo/ciel/registry.py#L598) an CIEL. Die Bridge ruft [das gewählte Werkzeug direkt](../orchestrator/ciel_bridge.py#L258) über den [Werkzeug-Executor](../apollo/ciel/sandbox_agent.py#L277) auf. | **Im Lauf beobachtet:** `tool_calls=["echo.sys.echo"]`. `system1_bypass` ist hier das Label im Bericht; es belegt keinen Aufruf des separaten NCM-Auswahlpfads. |
-| Handler → Orchestrator → Echo-Limb | Der [Callback](../orchestrator/ciel_bridge.py#L179) baut den NEU-Intent. Der [Orchestrator](../orchestrator/runner.py#L826) prüft ihn, stellt ihn zu und startet den Limb als Subprozess. Der [Echo-Handler](../limbs/echo_limb.py#L72) gibt die Nachricht unverändert zurück. | **Im Lauf beobachtet:** `neu/result` mit `status=success`, `output.echo="CIEL-Grenzkarte SQ-002"`, `attempt=1`. |
-| Resultat → Archiv und Antwort | Der [Orchestrator](../orchestrator/runner.py#L947) bewertet das Resultat und [archiviert Intent, Resultat und Verdict](../orchestrator/transport.py#L277). Die [Bridge](../orchestrator/ciel_bridge.py#L296) übernimmt das Resultat in den Bericht und formatiert die Antwort. | **Im Lauf beobachtet:** Intent, archiviertes Resultat und Bericht stimmen bei Intent- und Job-ID überein; Kernel-Verdict `accept`; Echo-Text in `final_answer`. |
-| Bericht → Bedienoberfläche | Die [Bridge-CLI](../orchestrator/ciel_bridge.py#L518) gibt den Bericht als JSON oder Text aus. Der [Apollo-Client](../frontend/src/apollo/client.ts#L28) ruft dagegen [`/api/apollo`](../frontend/src/app/api/apollo/route.ts#L96) auf, dessen gezeigter Pfad an einen konfigurierten Anbieter weiterleitet. | **Im Code belegt:** CLI-Ausgabe und Browser-Route sind getrennte Einstiegspunkte. **Offen:** Ob und wo die konkrete Bridge-Antwort in einer laufenden Apollo-Oberfläche ankommt; der Browser und Telemetrie-Stream waren nicht Bestandteil des Laufs. |
+| Text → Auswahl | `CielOrchestratorBridge.execute_request` übergibt den Text an `CapabilityResolver.resolve`. Analyse, Katalogsuche und Sicherheitsentscheidung laufen deterministisch. | `tests/test_manas_ciel_bridge.py`: `sys.ping` → `echo.sys.ping`, grüner Blast Radius. |
+| Auswahl → CIEL-Handler | `ensure_ciel` spiegelt aktive Limbs mit `limb_executor` in die Cold-Storage-Registry. Die Bridge ruft das gewählte Werkzeug über `SandboxAgent.execute_tool` auf. | Derselbe Test prüft `tool_calls` indirekt über den erfolgreichen Echo-Lauf. Ohne Executor bleibt die Spiegelung schema-only. |
+| Handler → Orchestrator → Echo-Limb | Der Callback `_dispatch_limb` baut den NEU-Intent. `Orchestrator.dispatch` stellt ihn zu und startet den Limb als Subprozess. | Echo-Result mit `status=success` und unveränderter `message`. |
+| Resultat → Archiv und Antwort | Der Orchestrator archiviert Intent und Result. Die Bridge formatiert `final_answer` aus dem Result. | Der Testlauf nutzt ein eigenes `runtime/`-Verzeichnis und prüft, dass dort ein Archiv entsteht. |
+| Bericht → Bedienoberfläche | Die CLI `python3 -m orchestrator.ciel_bridge` gibt JSON oder Text aus. Apollo im Browser spricht weiter `/api/apollo` an. | CLI und Browser-Route sind getrennte Einstiege. Die Bridge ist über die CLI und die Python-API erreichbar. |
 
-**Laufspur:** `job_20261223T160616Z_98f089` → `int_20261223T160616Z_ab5606`. Das Archiv wurde vor dem Entfernen der temporären Umgebung geprüft. Der Befund gilt für diesen lokalen Echo-Lauf, nicht für Sprachsteuerung, Modellrouting, neue Limbs oder die laufende UI.
+Fail-closed bleibt: Sprach-Freigaben, geplante Limbs und Read-only-Schreibpfade
+werden blockiert. Accessories entstehen nur unter dem konfigurierten Workspace
+und werden nicht still nach `limbs/registry.json` befördert.

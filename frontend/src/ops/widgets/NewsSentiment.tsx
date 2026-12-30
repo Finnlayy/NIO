@@ -1,6 +1,6 @@
 import type { NewsItem } from "../marketData";
 import { toTvSymbol, useMarketData } from "../hooks/useMarketData";
-import { LiveBadge } from "./bits";
+import { MarketUnavailable, LiveBadge } from "./bits";
 
 const sentColor: Record<NewsItem["sentiment"], string> = {
   POS: "text-emerald-400",
@@ -15,8 +15,11 @@ export function NewsSentiment({ data, symbol }: { data: Record<string, unknown>;
     { symbol: toTvSymbol(symbol), limit: "8" },
     simItems,
     300_000,
+    data.refreshedAt,
   );
-  const items = liveItems.length ? liveItems : simItems;
+  if (source !== "live") return <MarketUnavailable source={source} />;
+
+  const items = liveItems;
 
   // Derive sentiment split from the rendered items; fall back to sim baseline.
   const total = items.length || 1;
@@ -25,7 +28,7 @@ export function NewsSentiment({ data, symbol }: { data: Record<string, unknown>;
   const positive = source === "live" ? Math.round((posCount / total) * 100) : (data.positive as number);
   const negative = source === "live" ? Math.round((negCount / total) * 100) : (data.negative as number);
   const neutral = source === "live" ? 100 - positive - negative : (data.neutral as number);
-  const verdict = data.verdict as string;
+  const verdict = "No live sentiment signal";
 
   const verdictColor =
     negative > positive + 10
@@ -45,10 +48,10 @@ export function NewsSentiment({ data, symbol }: { data: Record<string, unknown>;
         <LiveBadge source={source} />
       </p>
 
-      <div className="flex h-1.5 rounded-full overflow-hidden mt-2.5">
-        <div className="bg-rose-400" style={{ width: "100%", transform: `scaleX(${negative / 100})`, transformOrigin: "left" }} />
-        <div className="bg-slate-500" style={{ width: "100%", transform: `scaleX(${neutral / 100})`, transformOrigin: "left" }} />
-        <div className="bg-emerald-400" style={{ width: "100%", transform: `scaleX(${positive / 100})`, transformOrigin: "left" }} />
+      <div className="relative h-1.5 rounded-full overflow-hidden w-full mt-2.5">
+        <div className="absolute inset-0 bg-emerald-400" style={{ transform: `scaleX(1)`, transformOrigin: "left" }} />
+        <div className="absolute inset-0 bg-slate-500" style={{ transform: `scaleX(${(neutral + negative) / 100})`, transformOrigin: "left" }} />
+        <div className="absolute inset-0 bg-rose-400" style={{ transform: `scaleX(${negative / 100})`, transformOrigin: "left" }} />
       </div>
       <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-1.5 text-[10px] text-slate-400">
         <span className="flex items-center gap-1 font-mono tabular-nums">

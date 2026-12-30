@@ -9,11 +9,14 @@ data/learning/state.json
 
 # --- Projekt "Neu": Laufzeitdaten gehoeren nicht ins Git ---
 # Queues, Job-Zustaende, Archiv, Backups, Agent-Locks, system.log
-runtime/
+/runtime/
 
 # Sandbox des Limbs: nur die Verzeichnismarke wird versioniert
 workspace/*
 !workspace/.gitkeep
+
+# Rust: Build-Artefakte (cdylib-Ziele für die Limb-.so) gehören nicht ins Git
+rust/*/target/
 
 # Python
 __pycache__/
@@ -32,8 +35,12 @@ venv/
 Architect/venv/
 Architect/.env
 frontend/.env.local
+frontend/.tradingview-oauth.json
 
 # Fremdartefakt: Applet-Verlauf eines externen Tools (enthaelt Chat-Transkripte
 # und persoenliche Daten). Gehoert nicht ins Repo -- wurde 2026-09-08 entfernt,
 # siehe docs/AUDIT-2026-09-08-BLUEPRINT-V4-VS-CODE.md, Abschnitt 5.
 applet_access_history.json
+
+# Ausgabe von tools/sync/nio_artifact_exporter.py (erzeugt, nicht versionieren)
+obsidian_vault/

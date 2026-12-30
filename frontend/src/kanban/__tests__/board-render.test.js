@@ -30,7 +30,7 @@ test("TaskCard: no due date yields no date/overdue text", () => {
     currentIndex: 0,
     onOpenEditor: () => {}
   }));
-  
+
   assert.ok(!html.includes("überfällig"), "should not contain überfällig");
 });
 
@@ -39,7 +39,7 @@ test("TaskCard: overdue card renders overdue warning", () => {
     ...dummyTask,
     dueDate: "2000-01-01",
   };
-  
+
   const html = renderToStaticMarkup(React.createElement(TaskCard, {
     task: overdueTask,
     labels: [],
@@ -48,7 +48,7 @@ test("TaskCard: overdue card renders overdue warning", () => {
     currentIndex: 0,
     onOpenEditor: () => {}
   }));
-  
+
   assert.ok(html.includes("überfällig"), "should contain überfällig class or sr-only text");
 });
 
@@ -63,7 +63,7 @@ test("TaskCard: renders title and overflow label indicator", () => {
     { id: "l3", name: "C", color: "#00f" },
     { id: "l4", name: "D", color: "#ff0" }
   ];
-  
+
   const html = renderToStaticMarkup(React.createElement(TaskCard, {
     task: taskWithLabels,
     labels: labels,
@@ -72,7 +72,7 @@ test("TaskCard: renders title and overflow label indicator", () => {
     currentIndex: 0,
     onOpenEditor: () => {}
   }));
-  
+
   assert.ok(html.includes("Test Task"));
   assert.ok(html.includes("+1"));
 });

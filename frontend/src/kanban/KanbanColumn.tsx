@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useRef, useState, useMemo } from "react";
 import { TaskStatus, KanbanTask, STATUS_LABELS } from "./types";
 import { useKanbanStore } from "./useKanbanStore";
 import { filterTasks, columnCounts, columnTasks, isFilterActive } from "./board-logic";
@@ -34,32 +34,49 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
   const filter = useKanbanStore(s => s.filter);
   const counts = columnCounts(board, filter)[status];
   const isFiltered = isFilterActive(filter);
-  
-  // Get tasks for this column and sort them by order
-  const visibleTasks = filterTasks(columnTasks(board, status), filter);
-  const visibleIds = visibleTasks.map(t => t.id);
+
+  // ⚡ Bolt: Memoize filtered arrays to avoid O(N) recreations and layout thrashing during parent re-renders.
+  // Impact: Prevents continuous re-computation and maintains stable array references during high-frequency drag events.
+  const visibleTasks = useMemo(() =>
+    filterTasks(columnTasks(board, status), filter),
+    [board, status, filter]
+  );
+
+  const visibleIds = useMemo(() =>
+    visibleTasks.map(t => t.id),
+    [visibleTasks]
+  );
 
   const colRef = useRef<HTMLDivElement>(null);
-  
-  const handleDragStart = (e: React.DragEvent, taskId: string) => {
-    // Required for Firefox
-    e.dataTransfer.effectAllowed = "move";
-    e.dataTransfer.setData("text/plain", taskId); 
-    
-    // We add a small timeout to let the browser snapshot the drag image before we update state
-    setTimeout(() => {
-      onDragBegin(taskId, status);
-    }, 0);
-  };
+
+  // ⚡ Bolt: Pre-generate a map of stable event handlers using useMemo.
+  // Impact: Stops inline closure allocation `<TaskCard onDragStart={(e) => ...} />` which previously broke
+  // TaskCard's React.memo wrapper, causing all task cards to O(N) re-render on every drag mouse move.
+  const dragStartHandlers = useMemo(() => {
+    const handlers: Record<string, (e: React.DragEvent) => void> = {};
+    visibleTasks.forEach(task => {
+      handlers[task.id] = (e: React.DragEvent) => {
+        // Required for Firefox
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", task.id);
+
+        // We add a small timeout to let the browser snapshot the drag image before we update state
+        setTimeout(() => {
+          onDragBegin(task.id, status);
+        }, 0);
+      };
+    });
+    return handlers;
+  }, [visibleTasks, onDragBegin, status]);
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
     if (!dragState.taskId) return;
-    
+
     // Find closest task or drop at the end
     const taskNodes = Array.from(colRef.current?.querySelectorAll('[data-task-id]') || []);
     let overIndex = visibleTasks.length; // Default to end
-    
+
     for (let i = 0; i < taskNodes.length; i++) {
       const rect = taskNodes[i].getBoundingClientRect();
       const mid = rect.top + rect.height / 2;
@@ -68,7 +85,7 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
         break;
       }
     }
-    
+
     onDragOverCol(status, overIndex);
   };
 
@@ -80,7 +97,7 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
   const isDragOverColumn = dragState.overStatus === status;
 
   return (
-    <div 
+    <div
       className="flex flex-col w-[280px] shrink-0 max-h-full min-h-0 snap-start bg-[#0c0e15] border border-white/[0.04] rounded-xl overflow-hidden"
       ref={colRef}
       data-status={status}
@@ -94,14 +111,14 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
           <h3 className="text-[11px] font-semibold text-slate-300 uppercase tracking-wider">
             {STATUS_LABELS[status]}
           </h3>
-          <span 
+          <span
             className="text-[10px] text-slate-500 font-medium ml-1 bg-white/[0.03] px-1.5 py-0.5 rounded"
             aria-label={isFiltered ? `${counts.visible} von ${counts.total} Karten sichtbar` : undefined}
           >
             {isFiltered ? `${counts.visible} / ${counts.total}` : counts.total}
           </span>
         </div>
-        <button 
+        <button
           className="p-1 rounded text-slate-500 hover:text-slate-200 hover:bg-white/10 transition-colors"
           aria-label={`Karte in ${STATUS_LABELS[status]} hinzufügen`}
           onClick={() => onOpenEditor(null, status)}
@@ -118,15 +135,15 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
             {isDragOverColumn && dragState.overIndex === idx && (
               <div className="h-1 bg-cyan-500/50 rounded-full mx-1" />
             )}
-            
-            <TaskCard 
+
+            <TaskCard
               task={task}
               labels={board.labels}
               assignee={board.members.find(m => m.id === task.assigneeId) || null}
               visibleIds={visibleIds}
               currentIndex={idx}
               onOpenEditor={onOpenEditor}
-              onDragStart={(e) => handleDragStart(e, task.id)}
+              onDragStart={dragStartHandlers[task.id]}
             />
           </React.Fragment>
         ))}

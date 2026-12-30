@@ -2,14 +2,14 @@ import React, { useState, useEffect } from "react";
 import { useKanbanStore } from "./useKanbanStore";
 import { TaskStatus, STATUS_LABELS, KanbanTask } from "./types";
 import { createDraft, validateDraft, isDirty, TaskDraft } from "./dialogState";
-import { columnTasks, localToday, newId } from "./board-logic";
+import { localToday } from "./board-logic";
 import { useFocusTrap } from "./useFocusTrap";
 import { ChecklistEditor } from "./ChecklistEditor";
 import { X, CalendarX2 } from "lucide-react";
 
 interface TaskDialogProps {
   taskId: string | null;
-  initialStatus?: TaskStatus; // Used when creating a new task
+  initialStatus?: TaskStatus;
   onClose: () => void;
 }
 
@@ -17,82 +17,31 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({ taskId, initialStatus = 
   const board = useKanbanStore((s) => s.board);
   const addTask = useKanbanStore((s) => s.addTask);
   const updateTask = useKanbanStore((s) => s.updateTask);
-  const moveTask = useKanbanStore((s) => s.moveTask);
   const removeTask = useKanbanStore((s) => s.removeTask);
-  
+
   const originalTask = taskId ? board.tasks.find((t) => t.id === taskId) || null : null;
-  
-  const [draft, setDraft] = useState<TaskDraft>(() => 
+
+  const [draft, setDraft] = useState<TaskDraft>(() =>
     createDraft(originalTask, originalStatus(), localToday())
   );
-  
+
   function originalStatus(): TaskStatus {
     if (originalTask) return originalTask.status;
     return initialStatus;
   }
-  
+
   const [errors, setErrors] = useState<{ title?: string }>({});
   const [showConfirmDiscard, setShowConfirmDiscard] = useState(false);
-  const [pendingItem, setPendingItem] = useState("");
 
-  const dialogRef = useFocusTrap(true, "#title-input");
+  const dialogRef = useFocusTrap(true);
 
-  // The card vanished while editing (e.g. deleted in another tab): close instead of saving a duplicate.
-  useEffect(() => {
-    if (taskId && !originalTask) onClose();
-  }, [taskId, originalTask, onClose]);
-
-  // The discard prompt covers the form, so keyboard focus moves onto it — and back to the title when it closes.
-  const promptWasOpen = React.useRef(false);
-  useEffect(() => {
-    if (showConfirmDiscard) {
-      dialogRef.current?.querySelector<HTMLElement>("[data-discard-cancel]")?.focus();
-    } else if (promptWasOpen.current) {
-      dialogRef.current?.querySelector<HTMLElement>("#title-input")?.focus();
-    }
-    promptWasOpen.current = showConfirmDiscard;
-  }, [showConfirmDiscard, dialogRef]);
-  
   const isEditMode = !!originalTask;
-  const isDialogDirty = isDirty(draft, originalTask) || pendingItem.trim() !== "";
-
-  // Global hotkeys (Escape and Save)
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      // Capture phase: the dialog owns Escape and Cmd/Ctrl+Enter while open (native <select> popups handle their own Escape).
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        if (showConfirmDiscard) {
-          setShowConfirmDiscard(false);
-        } else if (isDialogDirty) {
-          setShowConfirmDiscard(true);
-        } else {
-          onClose();
-        }
-      }
-
-      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-        e.preventDefault();
-        handleSave();
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown, { capture: true });
-    return () => window.removeEventListener("keydown", handleKeyDown, { capture: true });
-  }, [isDialogDirty, showConfirmDiscard, draft, pendingItem, onClose]);
+  const isDialogDirty = isDirty(draft, originalTask);
 
   const handleSave = () => {
-    // A checklist item typed but not yet confirmed with Enter is still part of what the user meant to save.
-    const pendingTitle = pendingItem.trim();
-    const withPending: TaskDraft = pendingTitle
-      ? { ...draft, checklist: [...draft.checklist, { id: newId("chk"), title: pendingTitle, completed: false }] }
-      : draft;
-    const validation = validateDraft(withPending);
+    const validation = validateDraft(draft);
     if (!validation.ok) {
       setErrors(validation.errors);
-      
-      // Focus the title input if it has an error
       if (validation.errors.title) {
         const titleInput = dialogRef.current?.querySelector('input[name="title"]') as HTMLInputElement;
         titleInput?.focus();
@@ -100,19 +49,34 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({ taskId, initialStatus = 
       return;
     }
 
-    if (isEditMode && taskId && originalTask) {
-      const { status, ...fields } = validation.value;
-      updateTask(taskId, fields);
-      // A status change is a move: append to the end of the new column like the move menu does.
-      if (status !== originalTask.status) {
-        const targetIds = columnTasks(board, status).map((t) => t.id);
-        moveTask(taskId, status, targetIds.length, targetIds);
-      }
+    if (isEditMode && taskId) {
+      updateTask(taskId, validation.value);
     } else {
       addTask(validation.value);
     }
     onClose();
   };
+
+  useEffect(() => {
+    const handleClose = () => {
+      if (isDialogDirty) {
+        setShowConfirmDiscard(true);
+      } else {
+        onClose();
+      }
+    };
+
+    const handleSaveCmd = () => {
+      handleSave();
+    };
+
+    window.addEventListener("kanban:close-dialog", handleClose);
+    window.addEventListener("kanban:save-dialog", handleSaveCmd);
+    return () => {
+      window.removeEventListener("kanban:close-dialog", handleClose);
+      window.removeEventListener("kanban:save-dialog", handleSaveCmd);
+    };
+  }, [isDialogDirty, draft, isEditMode, taskId, addTask, updateTask, onClose]);
 
   const handleDelete = () => {
     if (taskId) {
@@ -132,27 +96,25 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({ taskId, initialStatus = 
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-6 bg-black/60 backdrop-blur-sm">
-      <div 
+      <div
         ref={dialogRef}
-        role="dialog" 
-        aria-modal="true" 
+        role="dialog"
+        aria-modal="true"
         aria-labelledby="dialog-title"
         className="w-full h-full sm:h-auto sm:max-h-[90vh] sm:max-w-2xl bg-[#0c0e15] sm:border border-white/[0.08] sm:rounded-xl shadow-2xl flex flex-col overflow-hidden relative"
       >
-        {/* Discard Confirmation Overlay */}
         {showConfirmDiscard && (
           <div className="absolute inset-0 z-10 bg-[#0c0e15]/95 flex flex-col items-center justify-center p-6 text-center">
             <h3 className="text-lg font-medium text-white mb-2">Änderungen verwerfen?</h3>
             <p className="text-sm text-slate-400 mb-6">Sie haben ungespeicherte Änderungen.</p>
             <div className="flex gap-3">
-              <button 
-                data-discard-cancel
+              <button
                 onClick={() => setShowConfirmDiscard(false)}
                 className="px-4 py-2 rounded-lg text-sm font-medium border border-white/[0.08] hover:bg-white/[0.04] text-slate-300"
               >
                 Weiter bearbeiten
               </button>
-              <button 
+              <button
                 onClick={onClose}
                 className="px-4 py-2 rounded-lg text-sm font-medium bg-red-500/10 text-red-400 hover:bg-red-500/20 border border-red-500/20"
               >
@@ -166,7 +128,7 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({ taskId, initialStatus = 
           <h2 id="dialog-title" className="text-lg font-semibold text-white">
             {isEditMode ? "Karte bearbeiten" : "Neue Karte"}
           </h2>
-          <button 
+          <button
             onClick={() => isDialogDirty ? setShowConfirmDiscard(true) : onClose()}
             className="p-1.5 rounded-md text-slate-400 hover:text-slate-200 hover:bg-white/10 transition-colors"
             aria-label="Schließen"
@@ -176,7 +138,6 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({ taskId, initialStatus = 
         </header>
 
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 flex flex-col gap-5">
-          {/* Title */}
           <div className="flex flex-col gap-1.5">
             <label htmlFor="title-input" className="text-xs font-medium text-slate-400">
               Titel
@@ -199,7 +160,6 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({ taskId, initialStatus = 
             )}
           </div>
 
-          {/* Description */}
           <div className="flex flex-col gap-1.5">
             <label htmlFor="desc-input" className="text-xs font-medium text-slate-400">
               Beschreibung
@@ -213,7 +173,6 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({ taskId, initialStatus = 
             />
           </div>
 
-          {/* Labels */}
           <div className="flex flex-col gap-2">
             <span className="text-xs font-medium text-slate-400">Labels</span>
             <div className="flex flex-wrap gap-2">
@@ -240,7 +199,6 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({ taskId, initialStatus = 
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-            {/* Assignee */}
             <div className="flex flex-col gap-1.5">
               <label htmlFor="assignee-select" className="text-xs font-medium text-slate-400">
                 Zuständig
@@ -260,7 +218,6 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({ taskId, initialStatus = 
               </select>
             </div>
 
-            {/* Status */}
             <div className="flex flex-col gap-1.5">
               <label htmlFor="status-select" className="text-xs font-medium text-slate-400">
                 Status
@@ -278,8 +235,7 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({ taskId, initialStatus = 
                 ))}
               </select>
             </div>
-            
-            {/* Due Date */}
+
             <div className="flex flex-col gap-1.5 sm:col-span-2">
               <label htmlFor="dueDate-input" className="text-xs font-medium text-slate-400">
                 Fällig
@@ -307,13 +263,10 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({ taskId, initialStatus = 
             </div>
           </div>
 
-          {/* Checklist */}
           <div className="pt-2 border-t border-white/[0.04]">
-            <ChecklistEditor 
-              items={draft.checklist} 
-              onChange={(checklist) => setDraft((prev) => ({ ...prev, checklist }))} 
-              pending={pendingItem}
-              onPendingChange={setPendingItem}
+            <ChecklistEditor
+              items={draft.checklist}
+              onChange={(checklist) => setDraft((prev) => ({ ...prev, checklist }))}
             />
           </div>
         </div>
@@ -341,6 +294,13 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({ taskId, initialStatus = 
               className="text-sm font-semibold text-slate-900 bg-cyan-500 hover:bg-cyan-400 px-4 py-2 rounded-lg transition-colors flex items-center gap-2"
             >
               {isEditMode ? "Speichern" : "Karte anlegen"}
+              <span className="hidden sm:inline-flex items-center gap-0.5 text-[9px] font-mono text-cyan-900/50 bg-cyan-100/30 border border-cyan-800/30 px-1 py-0.5 rounded shadow-sm leading-none ml-1">
+                <kbd>⌘</kbd>
+                <span>/</span>
+                <kbd>Ctrl</kbd>
+                <span>+</span>
+                <kbd>Enter</kbd>
+              </span>
             </button>
           </div>
         </footer>

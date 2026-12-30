@@ -49,7 +49,7 @@ _STOPWORDS = frozenset(
         "zu", "zum", "zur", "mit", "fuer", "für", "von", "nach", "mal", "bitte", "wie",
         "was", "wo", "wer", "warum", "wann", "alle", "alles", "den", "dem", "des",
         "noch", "nur", "schon", "jetzt", "so", "bei", "bis", "ueber", "über", "unter",
-        "the", "and", "for", "with", "that", "this", "from", "are", "was", "were",
+        "the", "and", "for", "with", "that", "this", "from", "are", "were",
         "can", "could", "would", "should", "have", "has", "had", "not", "but", "into",
         "about", "what", "when", "where", "which", "who", "how", "why", "please", "me",
         "you", "your", "our", "all", "any", "new", "run", "use", "get", "check", "show",

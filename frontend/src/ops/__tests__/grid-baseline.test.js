@@ -80,11 +80,12 @@ test("pinned widgets lock reordering affordances", () => {
   resetStore();
 });
 
-test("minimized widgets keep the expand control and drop the body", () => {
+test("minimized widgets keep the expand control and hide the body", () => {
   const widgets = seedDefaultLayout();
   const minimized = { ...widgets[2], minimized: true };
   const html = frameHtml(minimized, 2, { widget: minimized });
   assert.ok(html.includes("Expand"), "expand control");
+  assert.ok(html.includes('aria-hidden="true"'), "aria-hidden applied");
   resetStore();
 });
 
@@ -97,12 +98,12 @@ test("minimized widgets keep the expand control and drop the body", () => {
  * (+2) plus a 4-cell engine read row there (+14). Both are intentional: the
  * badges are what makes a dead bus visible instead of showing a frozen value.
  */
-test("DOM node budget of the default layout is stable (1083)", () => {
+test("DOM node budget of the default layout is stable while live sources load (619)", () => {
   const widgets = seedDefaultLayout();
   let total = 0;
   for (const [i, widget] of widgets.entries()) {
     total += countOpenTags(frameHtml(widget, i));
   }
   resetStore();
-  assert.equal(total, 1083, "default layout DOM node count");
+  assert.equal(total, 619, "default layout DOM node count");
 });

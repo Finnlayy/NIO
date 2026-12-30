@@ -13,6 +13,7 @@ bestehende Routen und Interfaces bleiben unangetastet.
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import json
 import re
@@ -558,11 +559,10 @@ class ColdStorageRegistry:
         das übergebene ``LimbRegistry`` wird nicht verändert.
 
         Wird ``limb_executor(limb_name, operation, arguments)`` injiziert,
-        erhält jede Operation eines **aktiven** Limbs einen echten ausführbaren
-        Handler (Brücke Ciel → Orchestrator → Limb). Ohne ``limb_executor``
-        bleibt das Spiegeln wie bisher rein lesend (schema-only).
-        ``operation_schemas`` ergänzt optional die normativen Parameter-,
-        Risiko- und Elevations-Metadaten (z. B. aus ``protocol/operations.json``).
+        erhält jede Operation eines **aktiven** Limbs einen ausführbaren
+        Handler. Ohne ``limb_executor`` bleibt das Spiegeln rein lesend.
+        ``operation_schemas`` ergänzt optional Parameter-, Risiko- und
+        Elevations-Metadaten aus ``protocol/operations.json``.
         """
         registry = cls(embedder=embedder, cache_path=cache_path, event_bus=event_bus, telemetry=telemetry)
         specs: list[Any] = []
@@ -596,19 +596,6 @@ class ColdStorageRegistry:
 
                 handler: ToolHandler | None = None
                 if limb_executor is not None and is_usable:
-                    def _make_limb_handler(
-                        _limb: str,
-                        _op: str,
-                        _exec: Callable[[str, str, Mapping[str, Any]], Any],
-                    ) -> ToolHandler:
-                        async def _invoke(arguments: dict[str, Any]) -> Any:
-                            result = _exec(_limb, _op, dict(arguments or {}))
-                            if inspect.isawaitable(result):
-                                return await result
-                            return result
-
-                        return _invoke
-
                     handler = _make_limb_handler(limb_name, op_name, limb_executor)
 
                 registry.register(
@@ -633,9 +620,35 @@ class ColdStorageRegistry:
                 mirrored += 1
         if registry.cache_path is not None:
             registry.save_cache(registry.cache_path)
-        emit(event_bus, "ciel.registry.snapshot", {"tools": mirrored, "origin": "limb", "executable": limb_executor is not None})
+        emit(
+            event_bus,
+            "ciel.registry.snapshot",
+            {"tools": mirrored, "origin": "limb", "executable": limb_executor is not None},
+        )
         registry.publish_cold_state_sync()
         return registry
+
+
+def _make_limb_handler(
+    limb_name: str,
+    operation: str,
+    executor: Callable[[str, str, Mapping[str, Any]], Any],
+) -> ToolHandler:
+    """Baut einen Handler, der synchrone Limb-Ausführung nicht den Event-Loop blockiert."""
+
+    async def _invoke(arguments: dict[str, Any]) -> Any:
+        payload = dict(arguments or {})
+        if inspect.iscoroutinefunction(executor):
+            result = executor(limb_name, operation, payload)
+            if inspect.isawaitable(result):
+                return await result
+            return result
+        result = await asyncio.to_thread(executor, limb_name, operation, payload)
+        if inspect.isawaitable(result):
+            return await result
+        return result
+
+    return _invoke
 
 
 def _operation_params_to_json_schema(raw_params: Any) -> dict[str, Any]:

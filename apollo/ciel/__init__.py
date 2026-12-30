@@ -29,11 +29,13 @@ Schnellstart::
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from .bus import CIEL_EVENT_KINDS
+from .dag_state import DAGLineageView, DAGStateManager, DAGTurnNode, InMemoryDAGStore, RedisDAGStore, TurnStatus, working_state_hash
 from .embeddings import AutoEmbeddingProvider, EmbeddingProvider, HashEmbeddingProvider, OnnxEmbeddingProvider, cosine_similarity
 from .errors import (
     CielConfigError,
@@ -43,6 +45,14 @@ from .errors import (
     ToolNotExecutable,
     ToolNotFound,
     ToolTimeout,
+)
+from .execution_env import (
+    AbortReason,
+    CancellationToken,
+    ExecutionAbortedError,
+    ExecutionEnvironment,
+    LocalExecutionEnv,
+    SubprocessExecutionEnv,
 )
 from .manas import (
     VOICE_APPROVAL_RE,
@@ -76,6 +86,7 @@ from .mcp_nodes import (
     load_mcp_config,
     register_mcp_node,
 )
+from .memory_tier import RECALL_TOOL_NAME, EpisodeHit, EpisodicMemoryStore, WorkingMemoryPin, register_recall_tool
 from .models import (
     HAVE_PYDANTIC,
     AgentResult,
@@ -99,6 +110,15 @@ from .sandbox_agent import (
     OpenAICompatLLMClient,
     SandboxAgent,
     ScriptedLLMClient,
+)
+from .subagent_delegator import (
+    DELEGATE_TOOL_NAME,
+    DELEGATE_TOOL_SCHEMA,
+    ReceiptStatus,
+    SubAgentDelegator,
+    SubAgentReceipt,
+    SubAgentTaskSpec,
+    parse_task_spec,
 )
 from .synthesizer import MACRO_PREFIX, SYNTHESIS_THRESHOLD, MacroSkillSynthesizer
 from .telemetry import (
@@ -150,7 +170,7 @@ async def build_ciel_layer(
     top_k: int = JIT_TOP_K,
     max_turns: int = 6,
     mcp_config: str | Path | None = None,
-    operation_schemas: dict[str, dict[str, Any]] | None = None,
+    operation_schemas: Mapping[str, Mapping[str, Any]] | None = None,
     limb_executor: Any | None = None,
 ) -> CielLayer:
     """Baut und verdrahtet die komplette Ciel-Schicht (async, ein Aufruf).
@@ -158,7 +178,9 @@ async def build_ciel_layer(
     * ``fastmcp_server``: wird per :class:`CielFastMCPWrapper` abgefangen
       (Bestandsinstanz läuft unverändert weiter) und alle Tools werden ins
       Cold-Storage übernommen.
-    * ``limb_registry``: NEU-``LimbRegistry`` wird lesend als Tools gespiegelt.
+    * ``limb_registry``: NEU-``LimbRegistry`` wird als Tools gespiegelt.
+      Ohne ``limb_executor`` bleibt das rein lesend; mit Executor werden
+      Operationen aktiver Limbs ausführbar.
     * Beide ``None``: leere Registry (Tools via ``registry.register*``).
     * ``telemetry``: eigener Publisher (Default: neu + Bus-Spiegelung, wenn
       ``event_bus`` gesetzt). ``uds_socket``: zusaetzlich UDS-Datagramme an
@@ -231,6 +253,8 @@ async def build_ciel_layer(
 __all__ = [
     "BYPASS_THRESHOLD",
     "CIEL_EVENT_KINDS",
+    "DELEGATE_TOOL_NAME",
+    "DELEGATE_TOOL_SCHEMA",
     "GRAPH_EVENT_KIND",
     "HAVE_PYDANTIC",
     "JIT_TOP_K",
@@ -241,15 +265,18 @@ __all__ = [
     "NODE_COLD",
     "NODE_HOT",
     "NODE_WARM",
+    "RECALL_TOOL_NAME",
     "REQUEST_ADDITIONAL_SKILL_SCHEMA",
     "SANDBOX_SYSTEM_PROMPT",
     "SYNTHESIS_THRESHOLD",
     "VOICE_APPROVAL_RE",
+    "AbortReason",
     "AgentResult",
     "AssistantMessage",
     "AutoEmbeddingProvider",
     "BaseModel",
     "BlastRadius",
+    "CancellationToken",
     "CapabilityOption",
     "CielConfigError",
     "CielError",
@@ -261,12 +288,21 @@ __all__ = [
     "CielTelemetryPublisher",
     "ColdStorageRegistry",
     "CreatedAccessorySpec",
+    "DAGLineageView",
+    "DAGStateManager",
+    "DAGTurnNode",
     "EmbeddingProvider",
+    "EpisodeHit",
+    "EpisodicMemoryStore",
     "EventBusGraphSubscriber",
+    "ExecutionAbortedError",
+    "ExecutionEnvironment",
     "GateDecision",
     "HashEmbeddingProvider",
+    "InMemoryDAGStore",
     "KernelId",
     "LLMClient",
+    "LocalExecutionEnv",
     "MCPNodeClient",
     "MCPNodeConfig",
     "MCPNodeLoadResult",
@@ -284,6 +320,8 @@ __all__ = [
     "PrimordialRole",
     "PrimordialStep",
     "ProblemAnalysis",
+    "ReceiptStatus",
+    "RedisDAGStore",
     "RegistryFunctionExecutor",
     "ResolutionDecision",
     "RoutingMode",
@@ -293,6 +331,10 @@ __all__ = [
     "ScriptedLLMClient",
     "StdioMCPTransport",
     "StepStatus",
+    "SubAgentDelegator",
+    "SubAgentReceipt",
+    "SubAgentTaskSpec",
+    "SubprocessExecutionEnv",
     "ToolCall",
     "ToolExecutor",
     "ToolNotExecutable",
@@ -300,7 +342,9 @@ __all__ = [
     "ToolResult",
     "ToolSchema",
     "ToolTimeout",
+    "TurnStatus",
     "UDSDatagramSubscriber",
+    "WorkingMemoryPin",
     "analyse_problem_deterministic",
     "build_ciel_layer",
     "classify_blast_radius",
@@ -315,8 +359,11 @@ __all__ = [
     "load_mcp_config",
     "macro_evolution_event",
     "node_id_for",
+    "parse_task_spec",
     "register_mcp_node",
+    "register_recall_tool",
     "routing_event",
     "run_handler",
     "tokenize_objective",
+    "working_state_hash",
 ]

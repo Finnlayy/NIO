@@ -33,32 +33,32 @@ test("validate: valid payload -> no recovery", () => {
 
 test("validate: repairs", () => {
   const board = createSeedBoard("2024-01-01");
-  
+
   // Create a mess
   board.tasks[0].status = "unknown_status"; // -> backlog
   board.tasks[0].labelIds.push("missing_lbl"); // -> filtered out
   board.tasks[0].assigneeId = "missing_mem"; // -> null
   board.tasks[0].dueDate = "not-a-date"; // -> null
   board.tasks[0].checklist.push({ id: "123", title: "  ", completed: false }); // empty title -> dropped
-  
+
   // duplicate id
   board.tasks.push({ ...board.tasks[1] }); // id is same as tasks[1] -> dropped
 
   // missing string id
   board.tasks.push({ title: "No ID", status: "backlog" }); // -> dropped
-  
+
   const res = parseStoredBoard(JSON.stringify(board));
-  
+
   assert.equal(res.recovered, true);
   assert.notEqual(res.board, null);
-  
+
   const t0 = res.board.tasks.find(t => t.id === board.tasks[0].id);
   assert.equal(t0.status, "backlog");
   assert.equal(t0.labelIds.includes("missing_lbl"), false);
   assert.equal(t0.assigneeId, null);
   assert.equal(t0.dueDate, null);
   assert.equal(t0.checklist.length, board.tasks[0].checklist.length - 1); // dropped the empty one
-  
+
   // Duplicate dropped (original seed length)
   // Wait, seed has 10 tasks. We added duplicate (dropped), added no-id (dropped).
   assert.equal(res.board.tasks.length, 10);

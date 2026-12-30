@@ -21,17 +21,22 @@ export function Badge({
   tone = "slate",
   children,
   dot = false,
+  quiet = false,
   title,
 }: {
   tone?: Tone;
   children: ReactNode;
   dot?: boolean;
+  /** Present but not asking for attention: a label, not an alert. */
+  quiet?: boolean;
   title?: string;
 }) {
   return (
     <span
       title={title}
-      className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[8px] font-bold uppercase tracking-[0.14em] ${TONES[tone]}`}
+      className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[8px] uppercase tracking-[0.14em] ${TONES[tone]} ${
+        quiet ? "font-normal opacity-75" : "font-bold"
+      }`}
     >
       {dot && <span className="h-1 w-1 rounded-full bg-current" />}
       {children}
@@ -254,8 +259,8 @@ export function MiniBar({ value, color, height = 3 }: { value: number; color: st
   return (
     <div className="overflow-hidden rounded-full bg-white/5" style={{ height }}>
       <div
-        className="h-full rounded-full transition-[width] duration-500"
-        style={{ width: `${Math.max(2, Math.min(100, value))}%`, background: color }}
+        className="h-full rounded-full transition-transform duration-500 origin-left"
+        style={{ width: "100%", transform: `scaleX(${Math.max(2, Math.min(100, value)) / 100})`, background: color }}
       />
     </div>
   );

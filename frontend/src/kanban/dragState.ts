@@ -61,7 +61,7 @@ export function createDragState() {
     get active(): boolean {
       return state.taskId !== null;
     },
-    
+
     get current(): KanbanDragState {
       return { ...state };
     }

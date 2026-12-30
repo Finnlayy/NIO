@@ -8,6 +8,8 @@ import {
   taskPresets,
   type DomainId,
 } from "@/data/network";
+import { opsHotkey, isTypingTarget } from "@/ops/hotkeys";
+
 import { Header } from "./dashboard/Header";
 import { FilterBar } from "./dashboard/FilterBar";
 import { KpiStrip } from "./dashboard/KpiStrip";
@@ -18,6 +20,10 @@ import { DomainsGrid } from "./dashboard/DomainsGrid";
 import { AgentsTile } from "./dashboard/AgentsTile";
 import { ActivityFeed } from "./dashboard/ActivityFeed";
 import type { FeedEvent, FeedStatus, RunState } from "./dashboard/types";
+
+const NODE_BY_ID = Object.fromEntries(networkNodes.map((node) => [node.id, node]));
+const ACTIVE_DOMAIN_COUNT = new Set(networkNodes.map((node) => node.domain).filter(Boolean)).size;
+const AGENT_COUNT = networkNodes.filter((node) => node.kind === "agent").length;
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
@@ -66,11 +72,35 @@ export default function NetworkDashboard() {
     });
   }, [log]);
 
-  const nodeById = useMemo(
-    () => Object.fromEntries(networkNodes.map((node) => [node.id, node])),
-    [],
-  );
-  const selectedNode = nodeById[selectedId] ?? nodeById["neural-core"];
+  const stateRef = useRef({ taskText, isRunning, runTask });
+  useEffect(() => {
+    stateRef.current = { taskText, isRunning, runTask };
+  });
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const command = opsHotkey(e);
+      if (command === "execute-task") {
+        if (
+          isTypingTarget(document.activeElement) &&
+          document.activeElement?.id !== "task-console-input"
+        ) {
+          return;
+        }
+
+        e.preventDefault();
+        const { taskText: currentTaskText, isRunning: currentIsRunning, runTask: currentRunTask } = stateRef.current;
+        if (!currentIsRunning && currentTaskText.trim()) {
+          void currentRunTask();
+        }
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
+
+  const selectedNode = NODE_BY_ID[selectedId] ?? NODE_BY_ID["neural-core"];
   const selectedPreset = taskPresets[selectedId];
 
   const visibleIds = useMemo(() => {
@@ -79,7 +109,9 @@ export default function NetworkDashboard() {
       networkNodes
         .filter((node) => {
           const matchesFilter =
-            activeFilter === "all" || node.domain === activeFilter || node.kind === "core";
+            activeFilter === "all" ||
+            node.domain === activeFilter ||
+            node.kind === "core";
           const matchesSearch =
             query.length === 0 ||
             node.label.toLowerCase().includes(query) ||
@@ -91,22 +123,20 @@ export default function NetworkDashboard() {
     );
   }, [activeFilter, search]);
 
-  const selectNode = useCallback(
-    (nodeId: string) => {
-      setSelectedId(nodeId);
-      const preset = taskPresets[nodeId];
-      if (preset) {
-        setTaskText(preset.taskDescription);
-        setIsComplex(preset.isComplexWorkflow);
-      }
-    },
-    [],
-  );
+  const selectNode = useCallback((nodeId: string) => {
+    setSelectedId(nodeId);
+    const preset = taskPresets[nodeId];
+    if (preset) {
+      setTaskText(preset.taskDescription);
+      setIsComplex(preset.isComplexWorkflow);
+    }
+  }, []);
 
   function changeFilter(id: DomainId | "all") {
     setActiveFilter(id);
     if (id !== "all") {
-      const label = domainFilters.find((filter) => filter.id === id)?.label ?? id;
+      const label =
+        domainFilters.find((filter) => filter.id === id)?.label ?? id;
       log({ label: "Domain filter applied", detail: label, status: "trace" });
     }
   }
@@ -152,23 +182,17 @@ export default function NetworkDashboard() {
         status: "success",
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Could not reach API";
-      setResult(`API error: ${message}. Start the backend with npm start in the repo root.`);
+      const message =
+        error instanceof Error ? error.message : "Could not reach API";
+      setResult(
+        `API error: ${message}. Start the backend with npm start in the repo root.`,
+      );
       setRunState("error");
       log({ label: "Routing failed", detail: message, status: "error" });
     } finally {
       setIsRunning(false);
     }
   }
-
-  const activeDomainCount = useMemo(
-    () => new Set(networkNodes.map((node) => node.domain).filter(Boolean)).size,
-    [],
-  );
-  const agentCount = useMemo(
-    () => networkNodes.filter((node) => node.kind === "agent").length,
-    [],
-  );
 
   return (
     <main className="min-h-screen bg-[#090b12]">
@@ -182,15 +206,15 @@ export default function NetworkDashboard() {
       <div className="max-w-[1600px] mx-auto p-4 sm:p-6 space-y-4">
         <KpiStrip
           nodeCount={networkNodes.length}
-          domainCount={activeDomainCount}
-          agentCount={agentCount}
+          domainCount={ACTIVE_DOMAIN_COUNT}
+          agentCount={AGENT_COUNT}
           edgeCount={networkEdges.length}
           latencyMs={latencyMs}
         />
 
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           <CoreTile
-            node={nodeById["neural-core"]}
+            node={NODE_BY_ID["neural-core"]}
             selected={selectedId === "neural-core"}
             dimmed={!visibleIds.has("neural-core")}
             onSelect={() => selectNode("neural-core")}
@@ -207,16 +231,28 @@ export default function NetworkDashboard() {
             onRun={() => void runTask()}
           />
           <div className="md:col-span-2 xl:col-span-1">
-            <InspectorTile node={selectedNode} dimmed={false} hasPreset={Boolean(selectedPreset)} />
+            <InspectorTile
+              node={selectedNode}
+              dimmed={false}
+              hasPreset={Boolean(selectedPreset)}
+            />
           </div>
         </div>
 
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
           <div className="xl:col-span-2">
-            <DomainsGrid visibleIds={visibleIds} selectedId={selectedId} onSelectNode={selectNode} />
+            <DomainsGrid
+              visibleIds={visibleIds}
+              selectedId={selectedId}
+              onSelectNode={selectNode}
+            />
           </div>
           <div className="space-y-4">
-            <AgentsTile visibleIds={visibleIds} selectedId={selectedId} onSelect={selectNode} />
+            <AgentsTile
+              visibleIds={visibleIds}
+              selectedId={selectedId}
+              onSelect={selectNode}
+            />
             <ActivityFeed events={events} />
           </div>
         </div>

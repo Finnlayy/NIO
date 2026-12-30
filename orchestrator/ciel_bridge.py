@@ -12,7 +12,7 @@ Jede Anfrage durchlaeuft die vier Primordials:
 * **JAUNE** — Echte Ausfuehrung ueber den passenden aktiven Limb **oder**
   Neuerstellung + Verifikation eines Accessories unter ``workspace/limbs/``
 
-CLI-Aufruf (wird von ``frontend/src/app/api/apollo/ciel/route.ts`` via ``execFile`` genutzt)::
+CLI-Aufruf::
 
     python3 -m orchestrator.ciel_bridge --text "Such im Vault nach NIO" --source voice --json
     python3 -m orchestrator.ciel_bridge --status --json
@@ -25,7 +25,6 @@ import argparse
 import asyncio
 import json
 import re
-import sys
 import time
 from collections.abc import Mapping
 from pathlib import Path
@@ -48,8 +47,46 @@ from orchestrator.runner import LimbRegistry, Orchestrator
 
 __all__ = ["CielOrchestratorBridge", "derive_params_for_operation", "main"]
 
-_DEFAULT_DEADLINE_S = 20.0
 _DEFAULT_UDS_SOCKET = "runtime/telemetry.sock"
+
+
+_VAULT_COMMAND_RE = re.compile(
+    r"^(?:bitte\s+|please\s+)?(?:vault[.\s]+search|such(?:e|en)?|search|find(?:e|en)?|recall)\b[:\s]*",
+    re.IGNORECASE,
+)
+_VAULT_PLACE_RE = re.compile(
+    r"^(?:(?:im|in|dem|den|the|my|meinem)\s+)*(?:vault|obsidian)\b[:\s]*(?:search\b[:\s]*)?",
+    re.IGNORECASE,
+)
+_VAULT_PREP_RE = re.compile(r"^(?:nach|for|about|über|ueber)\s+", re.IGNORECASE)
+_VAULT_SUFFIX_RE = re.compile(r"\s+(?:im|in)\s+(?:the\s+|dem\s+|meinem\s+)?(?:vault|obsidian)$", re.IGNORECASE)
+
+
+def _vault_query(text: str) -> str:
+    """Entfernt die Befehlsphrase einer Vault-Suche und liefert nur den Suchbegriff."""
+    query = _VAULT_COMMAND_RE.sub("", text, count=1)
+    query = _VAULT_PLACE_RE.sub("", query, count=1)
+    if query != text:
+        query = _VAULT_PREP_RE.sub("", query, count=1)
+    query = _VAULT_SUFFIX_RE.sub("", query.strip(" .,!?;:")).strip(" .,!?;:")
+    return query or text
+
+
+def _limb_outcome(payload: Any) -> tuple[bool, str]:
+    """Bewertet ein Limb-Result: nur ``success`` gilt als vollstaendiger Erfolg."""
+    if not isinstance(payload, Mapping) or payload.get("protocol") != "neu/result":
+        return True, ""
+    status = payload.get("status")
+    if status == "success":
+        return True, ""
+    report = payload.get("status_report")
+    if status == "partial" and isinstance(report, Mapping):
+        remaining = ", ".join(str(item) for item in report.get("remaining") or [])
+        explanation = str(report.get("explanation") or "Teilergebnis")
+        return False, f"partial: {explanation}" + (f" Offen: {remaining}." if remaining else "")
+    err_obj = payload.get("error") or {}
+    message = err_obj.get("message") if isinstance(err_obj, Mapping) else err_obj
+    return False, str(message or status or "Fehler")
 
 
 def derive_params_for_operation(
@@ -63,10 +100,7 @@ def derive_params_for_operation(
 
     if operation == "vault.search" and "query" not in params:
         # "Such im Vault nach X" / "find in vault X" / "vault search X"
-        match = re.search(r"(?:nach|for|about|über|ueber|search|suche?)\s+(.+)$", clean, re.IGNORECASE)
-        query = (match.group(1) if match else clean).strip(" .,!?;:")
-        query = re.sub(r"^(?:im|in|the|dem)\s+vault\s+", "", query, flags=re.IGNORECASE).strip()
-        params["query"] = query or clean
+        params["query"] = _vault_query(clean)
         params.setdefault("limit", 8)
     elif operation == "vault.capture" and "text" not in params:
         match = re.search(r"(?:notier(?:e|en)?|speicher(?:e|n)?|merke?|capture|note)[:\s]+(.+)$", clean, re.IGNORECASE)
@@ -112,7 +146,7 @@ class CielOrchestratorBridge:
         self.kernel_core = Kernel(self.config)
         self.limb_registry = limb_registry or LimbRegistry(self.config)
         self.orchestrator = orchestrator or Orchestrator(self.config, registry=self.limb_registry)
-        self.limb_factory = limb_factory or LimbFactory(self.repo_root)
+        self.limb_factory = limb_factory or LimbFactory(config=self.config)
         self.uds_socket = uds_socket
         self._ciel: CielLayer | None = None
         self.resolver = CapabilityResolver(
@@ -183,7 +217,6 @@ class CielOrchestratorBridge:
             params=dict(arguments or {}),
             limb=limb_name,
             goal=f"Ciel JIT bridge: {operation}",
-            deadline_s=_DEFAULT_DEADLINE_S,
         )
         attempt = self.orchestrator.dispatch(intent)
         res = attempt.result
@@ -196,6 +229,7 @@ class CielOrchestratorBridge:
             "job_id": intent.job_id,
             "output": dict(res.output or {}),
             "error": dict(res.error) if res.error else None,
+            "status_report": res.status_report.to_dict() if res.status_report else None,
             "duration_ms": res.duration_ms,
         }
 
@@ -294,12 +328,7 @@ class CielOrchestratorBridge:
                 )
 
             payload = tool_result.result
-            inner_ok = True
-            inner_err = ""
-            if isinstance(payload, Mapping) and payload.get("status") in {"failed", "timeout", "rejected"}:
-                inner_ok = False
-                err_obj = payload.get("error") or {}
-                inner_err = str(err_obj.get("message") if isinstance(err_obj, Mapping) else err_obj)
+            inner_ok, inner_err = _limb_outcome(payload)
 
             trace.append(
                 PrimordialStep(
@@ -377,10 +406,11 @@ class CielOrchestratorBridge:
         tool_name = f"{accessory.limb_name}.{accessory.operation}"
         run_params = derive_params_for_operation(accessory.operation, text, params)
         exec_res = await ciel.agent.execute_tool(ToolCall(id="ciel-acc-1", name=tool_name, arguments=run_params))
+        acc_ok = exec_res.ok and _limb_outcome(exec_res.result)[0]
         trace.append(
             PrimordialStep(
                 role="JAUNE",
-                status="created",
+                status="created" if acc_ok else "failed",
                 summary=(
                     f"Neues Accessory '{accessory.limb_name}' erstellt, verifiziert ({accessory.verification_note}) "
                     f"und ueber Ciel JIT ausgefuehrt."
@@ -390,7 +420,7 @@ class CielOrchestratorBridge:
             )
         )
         return ManasExecutionReport(
-            ok=exec_res.ok,
+            ok=acc_ok,
             kernel=active_kernel,
             decision="create_new_limb",
             analysis=plan.analysis,
@@ -503,7 +533,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"ok": False, "error": f"invalid_params: {exc}"}, ensure_ascii=False))
         return 2
 
-    kernel_id: KernelId | None = args.kernel.upper() if args.kernel else None  # type: ignore[assignment]
+    kernel_id: KernelId | None = args.kernel.upper() if args.kernel else None
     report = asyncio.run(
         bridge.execute_request(
             args.text,

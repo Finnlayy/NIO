@@ -1,4 +1,4 @@
-import React, { KeyboardEvent } from "react";
+import React, { useState, KeyboardEvent } from "react";
 import { ChecklistItem } from "./types";
 import { Plus, X } from "lucide-react";
 import { newId } from "./board-logic";
@@ -6,37 +6,35 @@ import { newId } from "./board-logic";
 interface ChecklistEditorProps {
   items: ChecklistItem[];
   onChange: (items: ChecklistItem[]) => void;
-  /** Text typed into "Punkt hinzufügen" but not added yet; owned by the dialog so a save can include it. */
-  pending: string;
-  onPendingChange: (text: string) => void;
 }
 
-export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({ items, onChange, pending: newItemTitle, onPendingChange: setNewItemTitle }) => {
+export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({ items, onChange }) => {
+  const [newItemTitle, setNewItemTitle] = useState("");
 
   const handleAdd = () => {
     const trimmed = newItemTitle.trim();
     if (!trimmed) return;
-    
+
     onChange([...items, { id: newId("chk"), title: trimmed, completed: false }]);
     setNewItemTitle("");
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") {
-      e.preventDefault(); // Don't submit the whole dialog
+      e.preventDefault();
       e.stopPropagation();
       handleAdd();
     }
   };
 
   const handleToggle = (id: string) => {
-    onChange(items.map(item => 
+    onChange(items.map(item =>
       item.id === id ? { ...item, completed: !item.completed } : item
     ));
   };
 
   const handleTitleChange = (id: string, newTitle: string) => {
-    onChange(items.map(item => 
+    onChange(items.map(item =>
       item.id === id ? { ...item, title: newTitle } : item
     ));
   };
@@ -80,7 +78,6 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({ items, onChang
               value={item.title}
               onChange={(e) => handleTitleChange(item.id, e.target.value)}
               onBlur={(e) => handleBlur(item.id, e.target.value)}
-              aria-label={`Punkt umbenennen: ${item.title}`}
               className={`flex-1 bg-transparent border-none text-sm focus:outline-none focus:ring-1 focus:ring-white/20 rounded px-1 -ml-1 ${
                 item.completed ? "text-slate-500 line-through" : "text-slate-200"
               }`}
@@ -88,7 +85,7 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({ items, onChang
             <button
               onClick={() => handleRemove(item.id)}
               aria-label={`Punkt entfernen: ${item.title}`}
-              className="p-1 text-slate-500 hover:text-red-400 hover:bg-white/10 rounded [@media(hover:hover)]:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity motion-reduce:transition-none"
+              className="p-1 text-slate-500 hover:text-red-400 hover:bg-white/10 rounded opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -100,6 +97,7 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({ items, onChang
         <Plus className="w-4 h-4 text-slate-500" />
         <input
           type="text"
+          aria-label="Neuen Checklistenpunkt hinzufügen"
           value={newItemTitle}
           onChange={(e) => setNewItemTitle(e.target.value)}
           onKeyDown={handleKeyDown}

@@ -9,26 +9,30 @@ import {
   GitBranch,
   Keyboard,
   Layers,
+  Mic,
   Radio,
   TerminalSquare,
   Zap,
 } from "lucide-react";
 import { ApolloDeck } from "@/apollo/ApolloDeck";
 import { ApolloOrb } from "@/apollo/ApolloOrb";
+import { EmergencyStopButton } from "@/apollo/ApolloRuns";
 import { NeuralGraph } from "@/apollo/NeuralGraph";
 import { HybridTerminal } from "@/apollo/Terminal";
 import { NODE_CATEGORY_STYLE, PALETTE, POOL_ENDPOINTS, POOL_PROVIDERS } from "@/apollo/catalog";
-import { selectActiveModel, useApolloStore } from "@/apollo/store";
+import { selectFailoverModel, selectShownModel, useApolloStore } from "@/apollo/store";
 import { Badge, MiniBar } from "@/apollo/ui";
-import { ORB_STATE_STYLE } from "@/apollo/catalog";
+import { ORB_STATE_STYLE, RECORDING_COLOR } from "@/apollo/catalog";
 
 export default function ApolloStagePage() {
   const orbState = useApolloStore((s) => s.orbState);
+  const recording = useApolloStore((s) => s.speech === "listening");
   const router = useApolloStore((s) => s.router);
   const config = useApolloStore((s) => s.config);
   const task = useApolloStore((s) => s.task);
   const nodes = useApolloStore((s) => s.nodes);
-  const activeModel = useApolloStore(selectActiveModel);
+  const activeModel = useApolloStore(selectShownModel);
+  const failoverModel = useApolloStore(selectFailoverModel);
   const setDeckOpen = useApolloStore((s) => s.setDeckOpen);
   const setTerminalOpen = useApolloStore((s) => s.setTerminalOpen);
   const terminalOpen = useApolloStore((s) => s.terminalOpen);
@@ -37,13 +41,17 @@ export default function ApolloStagePage() {
   const log = useApolloStore((s) => s.log);
   const booted = useRef(false);
 
+  /* Freigaben kommen per SSE über den Kanban-Bus; der Strom wird beim Verlassen der Seite geschlossen. */
+  useEffect(() => useApolloStore.getState().startApprovalStream(), []);
+  useEffect(() => useApolloStore.getState().hydrate(), []);
+
   useEffect(() => {
     if (booted.current) return;
     booted.current = true;
     log({
       origin: "NIO_CORE",
       level: "INFO",
-      message: `Apollo core online · ${POOL_PROVIDERS} FreeLLMAPI providers · ${POOL_ENDPOINTS} endpoints indexed · primary ${config.primaryModel}.`,
+      message: "Apollo online. Echten Providerstatus mit /router status prüfen. Keine Live-Verbindung wird aus Katalogdaten abgeleitet.",
     });
   }, [log, config.primaryModel]);
 
@@ -81,7 +89,7 @@ export default function ApolloStagePage() {
   const failover = router.mode !== "PRIMARY";
 
   return (
-    <div className="apollo-stage relative flex h-[100svh] min-h-[640px] flex-col overflow-hidden bg-[#05070d] text-slate-200">
+    <div className="apollo-stage relative flex h-[100svh] min-h-[100svh] flex-col overflow-hidden bg-[#05070d] text-slate-200">
       {/* ------------------------------------------------------------ header */}
       <header className="relative z-30 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#05070d]/80 px-3 py-2 backdrop-blur-xl sm:px-4">
         <div className="flex items-center gap-3">
@@ -101,7 +109,7 @@ export default function ApolloStagePage() {
           </div>
           <span className="hidden h-6 w-px bg-white/10 sm:block" />
           <div className="hidden items-center gap-1.5 sm:flex">
-            <Badge tone={modeTone} dot>{router.mode}</Badge>
+            <Badge tone="slate">UI-Profil</Badge>
             <Badge tone="cyan">{activeModel.name}</Badge>
             <Badge tone="slate">{nodes.length} nodes</Badge>
           </div>
@@ -130,37 +138,67 @@ export default function ApolloStagePage() {
             aria-pressed={deckOpen}
             className="flex items-center gap-1.5 rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-cyan-200 transition-colors hover:bg-cyan-400/20"
           >
-            <Layers size={11} /> deck
+            <Layers size={11} /> controls
             <kbd className="hidden rounded border border-cyan-400/20 px-1 text-[8px] text-cyan-300/70 sm:inline">⌘K</kbd>
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setTerminalOpen(true);
+              setTimeout(() => document.querySelector<HTMLButtonElement>('[data-testid="terminal-mic"]')?.focus(), 60);
+            }}
+            className="flex items-center gap-1.5 rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-2.5 py-1.5 font-mono text-[10px] uppercase text-emerald-200"
+          >
+            <Mic size={12} /> Voice
+          </button>
+          <Link href="/kanban" className="rounded-lg border border-white/10 px-2.5 py-1.5 font-mono text-[10px] uppercase text-slate-300 hover:text-cyan-200">
+            Kanban
+          </Link>
+          <Link href="/faults" className="rounded-lg border border-white/10 px-2.5 py-1.5 font-mono text-[10px] uppercase text-slate-300 hover:text-cyan-200">
+            Fehler
+          </Link>
           <Link
             href="/ops"
-            className="hidden rounded-lg border border-white/10 px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-slate-400 transition-colors hover:border-white/25 hover:text-slate-200 md:flex md:items-center md:gap-1.5"
+            className="flex items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-slate-300 transition-colors hover:border-white/25 hover:text-slate-200"
           >
             ops grid <ArrowRight size={10} />
           </Link>
         </div>
       </header>
 
-      {/* failover ribbon */}
-      <div
-        className={`relative z-20 overflow-hidden border-b transition-all duration-500 ${
-          failover ? "max-h-12 border-amber-400/25 bg-amber-400/[0.07]" : "max-h-0 border-transparent"
-        }`}
-        aria-live="polite"
-      >
-        <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 sm:px-4">
-          <span className="flex items-center gap-1.5 font-mono text-[9.5px] uppercase tracking-[0.18em] text-amber-300">
-            <Zap size={11} /> failover active
+      <div className="relative z-20 flex shrink-0 flex-col">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-white/[0.06] bg-[#0b1020] px-3 py-2 text-[11px] text-slate-400">
+          <span className={config.freeLLMRouting.endpointUrl.trim() ? "text-emerald-300" : "text-amber-200"}>
+            Live-Modus · Providerstatus im Control Deck · kein Simulations-Fallback
           </span>
-          <span className="text-[11px] text-amber-100/90">
-            {config.primaryModel} quota spent — answering through <strong className="font-semibold">{activeModel.name}</strong> ({activeModel.provider}).
-          </span>
-          {router.lastHandoffNote && (
-            <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-amber-300/60">
-              · context handoff attached ({router.lastHandoffNote.length} chars)
+          <span>Controls: configure AI & permissions. Voice: dictate into the terminal. Kanban: manage tasks.</span>
+          <button type="button" className="text-cyan-300 underline underline-offset-2" onClick={() => {
+            setTerminalOpen(true);
+            void runCommand("/help");
+          }}>Command guide</button>
+        </div>
+
+        {/* failover ribbon */}
+        <div
+          className={`absolute left-0 right-0 top-full z-20 overflow-hidden border-b origin-top transition duration-500 ${
+            failover ? "scale-y-100 border-amber-400/25 bg-amber-400/[0.07]" : "scale-y-0 border-transparent pointer-events-none"
+          }`}
+          aria-live="polite"
+        >
+          <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 sm:px-4">
+            <span className="flex items-center gap-1.5 font-mono text-[9.5px] uppercase tracking-[0.18em] text-amber-300">
+              <Zap size={11} /> failover active
             </span>
-          )}
+            <span className="text-[11px] text-amber-100/90">
+              {config.primaryModel} · UI-Demo-Failover, kein echter Providerwechsel · Profil <strong className="font-semibold">{failoverModel.name}</strong>
+              {failoverModel.provider ? ` (${failoverModel.provider})` : ""}.
+            </span>
+            {router.lastHandoffNote && (
+              <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-amber-300/60">
+                · context handoff attached ({router.lastHandoffNote.length} chars)
+              </span>
+            )}
+          </div>
         </div>
       </div>
 
@@ -174,11 +212,18 @@ export default function ApolloStagePage() {
 
         {/* corner telemetry */}
         <div className="apollo-hud pointer-events-none absolute left-3 top-3 z-20 hidden flex-col gap-1.5 sm:flex">
-          <TelemetryChip icon={<Radio size={10} />} label="orb" value={stateStyle.label} accent={stateStyle.color} />
-          <TelemetryChip icon={<Activity size={10} />} label="latency" value={`${42} ms`} />
+          {/* The open terminal covers the orb caption; this chip stays in view. */}
+          <TelemetryChip
+            icon={<Radio size={10} />}
+            label="orb"
+            value={recording ? "Recording" : stateStyle.label}
+            accent={recording ? RECORDING_COLOR : stateStyle.color}
+            live={recording}
+          />
+          <TelemetryChip icon={<Activity size={10} />} label="latency" value="nicht gemessen" />
           <TelemetryChip
             icon={<Zap size={10} />}
-            label="pool"
+            label="catalog"
             value={config.freeLLMRouting.enabled ? `${POOL_PROVIDERS} · ${POOL_ENDPOINTS}` : "disabled"}
             accent={config.freeLLMRouting.enabled ? PALETTE.emerald : undefined}
           />
@@ -253,6 +298,15 @@ export default function ApolloStagePage() {
 
       <ApolloDeck />
       <HybridTerminal />
+      <EmergencyStopButton
+        active
+        onStop={() => {
+          /* The outcome lands in the terminal, so a failed stop must not stay hidden. */
+          const { setTerminalOpen, runCommand } = useApolloStore.getState();
+          setTerminalOpen(true);
+          void runCommand("/stop");
+        }}
+      />
     </div>
   );
 }
@@ -264,17 +318,24 @@ function TelemetryChip({
   label,
   value,
   accent = "#94a3b8",
+  live = false,
 }: {
   icon: React.ReactNode;
   label: string;
   value: string;
   accent?: string;
+  live?: boolean;
 }) {
   return (
-    <span className="flex items-center gap-2 rounded-lg border border-white/[0.06] bg-[#05080f]/70 px-2 py-1 backdrop-blur">
+    <span
+      className="flex items-center gap-2 rounded-lg border border-white/[0.06] bg-[#05080f]/70 px-2 py-1 backdrop-blur"
+      style={live ? { borderColor: `${accent}66` } : undefined}
+    >
       <span style={{ color: accent }}>{icon}</span>
       <span className="font-mono text-[8.5px] uppercase tracking-[0.16em] text-slate-400">{label}</span>
-      <span className="font-mono text-[10px] text-slate-300">{value}</span>
+      <span className="font-mono text-[10px] text-slate-300" style={live ? { color: accent } : undefined}>
+        {value}
+      </span>
     </span>
   );
 }

@@ -1,11 +1,18 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { ORB_STATE_STYLE, PALETTE } from "./catalog";
+import { ORB_STATE_STYLE, PALETTE, RECORDING_COLOR } from "./catalog";
 import { hexToRgba } from "./graph";
 import { FRAGMENT_SHADER, VERTEX_SHADER } from "./orbShader";
-import { selectActiveModel, useApolloStore } from "./store";
+import type { SpeechStatus } from "./dictation";
+import { selectShownModel, useApolloStore } from "./store";
 import type { OrbState } from "./types";
+
+const SPEECH_CAPTION: Partial<Record<SpeechStatus, { label: string; color: string }>> = {
+  listening: { label: "recording", color: RECORDING_COLOR },
+  transcribing: { label: "transcribing", color: PALETTE.cyan },
+  offline: { label: "speech engine is not running", color: PALETTE.amber },
+};
 
 /* ==================================================================== */
 /* Per-state rendering targets                                           */
@@ -267,11 +274,13 @@ export function ApolloOrb({ className = "" }: { className?: string }) {
   const [mounted, setMounted] = useState(false);
 
   const orbState = useApolloStore((s) => s.orbState);
+  const speech = useApolloStore((s) => s.speech);
+  const speechCaption = SPEECH_CAPTION[speech];
   const flare = useApolloStore((s) => s.flare);
   const setDeckOpen = useApolloStore((s) => s.setDeckOpen);
   const snapshot = useApolloStore((s) => s.router);
   const latency = useApolloStore((s) => s.snapshot().latencyMs);
-  const activeModel = useApolloStore(selectActiveModel);
+  const activeModel = useApolloStore(selectShownModel);
   const config = useApolloStore((s) => s.config);
   const failovers = useApolloStore((s) => s.router.failoverCount);
 
@@ -500,7 +509,7 @@ export function ApolloOrb({ className = "" }: { className?: string }) {
           onMouseLeave={() => { hoverRef.current = false; setHovered(false); }}
           onFocus={() => { hoverRef.current = true; setHovered(true); }}
           onBlur={() => { hoverRef.current = false; setHovered(false); }}
-          aria-label={`Apollo orchestrator core — ${style.label}. Open the Apollo control deck.`}
+          aria-label={`Apollo orchestrator core — ${speech === "listening" && orbState === "LISTENING" ? "Recording" : style.label}. Open the Apollo control deck.`}
           className="absolute left-1/2 top-1/2 z-10 h-[58%] w-[58%] -translate-x-1/2 -translate-y-1/2 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/60"
           style={{ cursor: "pointer" }}
         >
@@ -513,9 +522,21 @@ export function ApolloOrb({ className = "" }: { className?: string }) {
             <span className="inline-block h-1.5 w-1.5 rounded-full" style={{ background: style.color, boxShadow: `0 0 10px ${style.color}` }} />
             Apollo Core
           </div>
-          <div className="font-mono text-[10px] uppercase tracking-[0.3em]" style={{ color: style.color }}>
-            {style.label}
-          </div>
+          {/* While dictating, "recording" below is the one word for this state. */}
+          {speech === "listening" && orbState === "LISTENING" ? null : (
+            <div className="font-mono text-[10px] uppercase tracking-[0.3em]" style={{ color: style.color }}>
+              {style.label}
+            </div>
+          )}
+          {speechCaption ? (
+            <div
+              className="font-mono text-[9px] uppercase tracking-[0.2em]"
+              style={{ color: speechCaption.color }}
+              data-testid="orb-speech"
+            >
+              {speechCaption.label}
+            </div>
+          ) : null}
         </div>
       </div>
 
@@ -526,7 +547,7 @@ export function ApolloOrb({ className = "" }: { className?: string }) {
           minus half the card and a 16 px gutter", so the card always fits;
           below ~1000 px it simply overlaps the orb instead of leaving the page. */}
       <div
-        className={`pointer-events-none absolute left-1/2 top-1/2 z-20 w-[240px] transition-all duration-300 ${
+        className={`pointer-events-none absolute left-1/2 top-1/2 z-20 w-[240px] transition-opacity duration-300 ${
           hovered ? "opacity-100" : "opacity-0"
         }`}
         style={{ transform: "translate(min(30vmin, 210px, calc(50vw - 256px)), -50%)" }}
@@ -552,8 +573,8 @@ export function ApolloOrb({ className = "" }: { className?: string }) {
             </div>
             <div className="h-1 overflow-hidden rounded-full bg-white/5">
               <div
-                className="h-full rounded-full transition-[width] duration-500"
-                style={{ width: `${Math.max(2, quota)}%`, background: quotaColor }}
+                className="h-full rounded-full transition-transform duration-500 origin-left"
+                style={{ width: "100%", transform: `scaleX(${Math.max(2, quota) / 100})`, background: quotaColor }}
               />
             </div>
             <div className="flex items-baseline justify-between gap-2">

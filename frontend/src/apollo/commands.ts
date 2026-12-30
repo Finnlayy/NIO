@@ -14,7 +14,22 @@ export type ParsedCommand =
   | { kind: "router-status" }
   | { kind: "config-set"; key: string; value: string | number | boolean; raw: string }
   | { kind: "sandbox-exec"; command: string }
+  | { kind: "note"; text: string }
+  | { kind: "vault-search"; query: string }
   | { kind: "clear" }
+    | { kind: "agent"; command: string }
+  | { kind: "runs" }
+  | { kind: "tasks" }
+  | { kind: "undo"; steps: number }
+  | { kind: "retry"; branch?: string }
+  | { kind: "abort"; reason: string }
+  | { kind: "approvals" }
+  | { kind: "approve"; ticketId: string }
+  | { kind: "reject"; ticketId: string; reason: string }
+  | { kind: "deny" }
+  | { kind: "stop" }
+  | { kind: "stopall" }
+  | { kind: "resume"; pin: string }
   | { kind: "help" }
   | { kind: "unknown"; input: string }
   | { kind: "error"; message: string; hint?: string };
@@ -26,8 +41,30 @@ export const COMMANDS = [
   { command: "/router", usage: "/router status", detail: "providers, pool estimates, score ranking" },
   { command: "/config", usage: "/config set <key> <value>", detail: "mutate Apollo runtime parameters" },
   { command: "/sandbox", usage: "/sandbox exec <cmd>", detail: "run a read-only command in the sandbox jail" },
+  { command: "/note", usage: "/note <text>", detail: "save a note to the vault inbox (works with dictation)" },
+  { command: "/vault", usage: "/vault <search>", detail: "search the Obsidian vault" },
   { command: "/clear", usage: "/clear", detail: "flush terminal history" },
+    { command: "/agent", usage: "/agent", detail: "list Kanban workers" },
+  { command: "/tasks", usage: "/tasks", detail: "Agentenaufgaben mit echtem Ergebnis oder Fehlerstatus" },
+  { command: "/runs", usage: "/runs", detail: "list recent agent runs" },
+  { command: "/undo", usage: "/undo [steps]", detail: "move the session head back 1-50 turns (nodes stay)" },
+  { command: "/retry", usage: "/retry [branch]", detail: "branch from the parent of the head and switch to it" },
+  { command: "/abort", usage: "/abort <reason>", detail: "abort the session's running work (local and backend)" },
+  { command: "/approvals", usage: "/approvals", detail: "list pending tool approvals of this session" },
+  { command: "/approve", usage: "/approve <ticket-id>", detail: "approve one pending tool call" },
+  { command: "/reject", usage: "/reject <ticket-id> [reason]", detail: "reject one pending tool call" },
+  { command: "/deny", usage: "/deny", detail: "deny pending action" },
+  { command: "/stop", usage: "/stop", detail: "emergency stop" },
+  { command: "/stopall", usage: "/stopall", detail: "emergency stop all runs" },
+  { command: "/resume", usage: "/resume <pin>", detail: "resume operations" },
   { command: "/help", usage: "/help", detail: "list commands" },
+] as const;
+
+export const QUICK_COMMANDS = [
+  { label: "/spawn inference", tone: "cyan" },
+  { label: "/failover simulate", tone: "amber" },
+  { label: "/router status", tone: "emerald" },
+  { label: "/sandbox exec ls", tone: "slate" },
 ] as const;
 
 const CATEGORY_ALIASES: Record<string, NodeCategory> = {
@@ -69,6 +106,9 @@ const NUMBER_KEYS: Record<string, { min: number; max: number; integer?: boolean 
   primaryQuotaPercent: { min: 0, max: 100 },
 };
 const POLICIES = new Set(["AUTONOMOUS", "CONSERVATIVE", "SANDBOX_STRICT"]);
+/* Same character classes as the server routes: anything else never reaches the proxy. */
+const TICKET_PATTERN = /^[A-Za-z0-9_.:-]{1,128}$/;
+const BRANCH_PATTERN = /^[A-Za-z0-9_.-]{1,64}$/;
 
 function levenshtein(a: string, b: string): number {
   if (a === b) return 0;
@@ -212,8 +252,58 @@ export function parseCommand(input: string): ParsedCommand {
       }
       return { kind: "sandbox-exec", command };
     }
+    case "/note":
+      if (!rest) return { kind: "error", message: "usage: /note <text>", hint: "dictate into the input after typing /note" };
+      return { kind: "note", text: rest };
+    case "/vault":
+      if (!rest) return { kind: "error", message: "usage: /vault <search>" };
+      return { kind: "vault-search", query: rest };
     case "/clear":
       return { kind: "clear" };
+    case "/agent":
+      return { kind: "agent", command: rest };
+    case "/tasks":
+      return { kind: "tasks" };
+    case "/runs":
+      return { kind: "runs" };
+    case "/undo": {
+      if (!rest) return { kind: "undo", steps: 1 };
+      if (!/^\d+$/.test(rest)) return { kind: "error", message: "usage: /undo [steps]", hint: "steps is an integer 1-50" };
+      const steps = Number(rest);
+      if (steps < 1 || steps > 50) return { kind: "error", message: "/undo steps must be between 1 and 50" };
+      return { kind: "undo", steps };
+    }
+    case "/retry": {
+      if (!rest) return { kind: "retry" };
+      if (!BRANCH_PATTERN.test(rest)) {
+        return { kind: "error", message: "usage: /retry [branch]", hint: "branch: letters, digits, . _ - (max 64)" };
+      }
+      return { kind: "retry", branch: rest };
+    }
+    case "/abort":
+      return { kind: "abort", reason: rest || "Abbruch durch Operator" };
+    case "/approvals":
+      return { kind: "approvals" };
+    case "/approve": {
+      const [ticketId = "", ...extra] = rest.split(/\s+/).filter(Boolean);
+      if (!ticketId || extra.length > 0) return { kind: "error", message: "usage: /approve <ticket-id>", hint: "see /approvals" };
+      if (!TICKET_PATTERN.test(ticketId)) return { kind: "error", message: `invalid ticket id '${ticketId}'` };
+      return { kind: "approve", ticketId };
+    }
+    case "/reject": {
+      const [ticketId = "", ...reasonParts] = rest.split(/\s+/).filter(Boolean);
+      if (!ticketId) return { kind: "error", message: "usage: /reject <ticket-id> [reason]", hint: "see /approvals" };
+      if (!TICKET_PATTERN.test(ticketId)) return { kind: "error", message: `invalid ticket id '${ticketId}'` };
+      return { kind: "reject", ticketId, reason: reasonParts.join(" ") };
+    }
+    case "/deny":
+      return { kind: "deny" };
+    case "/stop":
+      return { kind: "stop" };
+    case "/stopall":
+      return { kind: "stopall" };
+    case "/resume":
+      return { kind: "resume", pin: rest };
     case "/help":
     case "/?":
       return { kind: "help" };

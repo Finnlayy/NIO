@@ -5,17 +5,17 @@ const { createDragState } = require("../kanban/dragState");
 test("dragState: begin/over/drop sequence returns the move", () => {
   const ds = createDragState();
   assert.strictEqual(ds.active, false);
-  
+
   ds.begin("t1", "backlog");
   assert.strictEqual(ds.active, true);
   assert.deepStrictEqual(ds.current, { taskId: "t1", fromStatus: "backlog", overStatus: null, overIndex: null });
-  
+
   const overRes = ds.over("in_progress", 2);
   assert.deepStrictEqual(overRes, { taskId: "t1", fromStatus: "backlog", overStatus: "in_progress", overIndex: 2 });
-  
+
   const move = ds.drop();
   assert.deepStrictEqual(move, { taskId: "t1", toStatus: "in_progress", toIndex: 2 });
-  
+
   assert.strictEqual(ds.active, false);
 });
 

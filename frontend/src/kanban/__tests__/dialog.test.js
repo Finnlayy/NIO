@@ -66,3 +66,13 @@ test("TaskDialog: SSR markup", () => {
   assert.ok(html.includes('Neue Karte'), "must have 'Neue Karte' heading");
   assert.ok(!html.includes('Karte löschen'), "must NOT have 'Karte löschen' button in create mode");
 });
+
+// The board is the only place that mounts these, and no render test sees a closed dialog.
+test("board mounts the card dialog, the undo toast and the hotkey commands", () => {
+  const source = require("node:fs").readFileSync("src/kanban/KanbanBoard.tsx", "utf8");
+  assert.match(source, /<TaskDialog\b/);
+  assert.match(source, /<UndoToast\b/);
+  assert.match(source, /kanbanHotkey\(/);
+  assert.match(source, /"kanban:save-dialog"/);
+  assert.match(source, /"kanban:close-dialog"/);
+});

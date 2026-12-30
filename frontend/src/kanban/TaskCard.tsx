@@ -23,10 +23,10 @@ function formatDate(dateStr: string) {
   // dateStr format: "YYYY-MM-DD"
   const [, monthStr, dayStr] = dateStr.split('-');
   if (!monthStr || !dayStr) return dateStr;
-  
+
   const monthInt = parseInt(monthStr, 10);
   const dayInt = parseInt(dayStr, 10);
-  
+
   const months = [
     "Jan.", "Feb.", "März", "Apr.", "Mai", "Juni",
     "Juli", "Aug.", "Sept.", "Okt.", "Nov.", "Dez."
@@ -34,10 +34,10 @@ function formatDate(dateStr: string) {
   return `${dayInt}. ${months[monthInt - 1]}`;
 }
 
-export const TaskCard: React.FC<TaskCardProps> = React.memo(({ 
-  task, 
-  labels, 
-  assignee, 
+export const TaskCard: React.FC<TaskCardProps> = React.memo(({
+  task,
+  labels,
+  assignee,
   visibleIds,
   currentIndex,
   onOpenEditor,
@@ -48,22 +48,22 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(({
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const moveBtnRef = useRef<HTMLButtonElement>(null);
-  
+
   const today = localToday();
   const overdue = isOverdue(task, today);
   const chkProgress = checklistProgress(task);
-  
+
   // Resolve labels
   const taskLabels = task.labelIds
     .map(id => labels.find(l => l.id === id))
     .filter(Boolean) as BoardLabel[];
-    
+
   const visibleLabels = taskLabels.slice(0, 3);
   const hiddenLabelsCount = taskLabels.length - 3;
 
   return (
-    <article 
-      className="group relative flex flex-col gap-2 p-3 bg-white/[0.03] hover:bg-white/[0.05] border border-white/[0.06] rounded-lg transition-colors cursor-grab active:cursor-grabbing"
+    <article
+      className="group relative flex flex-col gap-2 p-3 bg-white/[0.03] hover:bg-white/[0.05] border border-white/[0.06] rounded-lg transition-colors cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/50"
       tabIndex={0}
       role="button"
       aria-label={`${task.title}, Status: ${STATUS_LABELS[task.status]}`}
@@ -90,7 +90,7 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(({
         <div className="relative" onClick={e => e.stopPropagation()}>
           <button
             ref={moveBtnRef}
-            className="p-1 rounded text-slate-400 hover:text-slate-200 hover:bg-white/10 [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity motion-reduce:transition-none"
+            className="p-1 rounded text-slate-400 hover:text-slate-200 hover:bg-white/10 [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/50 transition-opacity motion-reduce:transition-none"
             aria-label="Verschieben nach …"
             aria-haspopup="menu"
             aria-expanded={menuOpen}
@@ -109,7 +109,7 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(({
             <MoreHorizontal className="w-4 h-4" />
           </button>
           {menuOpen && (
-            <MoveMenu 
+            <MoveMenu
               taskId={task.id}
               currentStatus={task.status}
               currentIndex={currentIndex}
@@ -120,7 +120,7 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(({
           )}
         </div>
       </div>
-      
+
       {task.description && (
         <p className="text-xs text-slate-400 line-clamp-2 leading-snug">
           {task.description}
@@ -146,9 +146,9 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(({
             <div className="flex items-center gap-1.5 text-[10px] text-slate-400" title="Checkliste">
               <span>{chkProgress.done}/{chkProgress.total}</span>
               <div className="w-12 h-1 bg-white/10 rounded-full overflow-hidden">
-                <div 
-                  className="h-full bg-cyan-400/80 transition-transform origin-left" 
-                  style={{ transform: `scaleX(${chkProgress.done / chkProgress.total})` }} 
+                <div
+                  className="h-full bg-cyan-400/80 transition-transform origin-left"
+                  style={{ transform: `scaleX(${chkProgress.done / chkProgress.total})` }}
                 />
               </div>
             </div>
@@ -162,7 +162,7 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(({
           )}
 
           {assignee && (
-            <div 
+            <div
               className="w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-bold text-white border border-white/10 shrink-0 ml-1"
               style={{ backgroundColor: assignee.color }}
               title={`Zugewiesen an ${assignee.name}`}

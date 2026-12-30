@@ -35,6 +35,10 @@ dev = ["ruff>=0.16", "mypy>=1.11"]
 # Ciel JIT-Tool-Orchestrator (apollo/ciel): nutzt pydantic v2, wenn vorhanden,
 # läuft ohne aber per Stdlib-Fallback weiter (Tests sind in beiden Modi grün).
 ciel = ["pydantic>=2"]
+# Optionale Kanban-Adapter: fastapi/uvicorn für die API und asyncpg für Postgres.
+kanban = ["asyncpg>=0.29", "fastapi>=0.110", "uvicorn>=0.29", "pydantic>=2"]
+# Optionale Telegram-Adapter: telethon für das MTProto Client-Protokoll.
+telegram = ["telethon>=1.36"]
 
 [project.scripts]
 neu = "orchestrator.cli:main"
@@ -44,7 +48,12 @@ Homepage = "https://github.com/Finnlayy/NIO"
 
 [tool.setuptools]
 # Nur die Python-Pakete; src/, evals/, frontend/ gehoeren zum Legacy-Harness.
-packages = ["core", "orchestrator", "limbs", "apollo", "apollo.ciel"]
+packages = ["core", "core.prompt_optimizer", "orchestrator", "orchestrator.kanban", "orchestrator.telegram", "limbs", "apollo", "apollo.ciel"]
+
+[tool.setuptools.package-data]
+"orchestrator" = ["provider_catalog.json"]
+"orchestrator.kanban" = ["sql/*.sql", "fault_catalog.json"]
+"orchestrator.telegram" = ["sql/*.sql"]
 
 # ----------------------------------------------------------------------------
 # Lint / Format: ruff
@@ -93,3 +102,24 @@ pretty = true
 [[tool.mypy.overrides]]
 module = ["tests.*"]
 ignore_errors = true
+
+# Optionale Kanban-Adapter (Extra ``kanban``): werden nur lazy importiert.
+[[tool.mypy.overrides]]
+module = ["asyncpg", "asyncpg.*", "uvicorn"]
+ignore_missing_imports = true
+
+# Optionaler Telegram-Adapter (Extra ``telegram``): wird nur lazy importiert.
+[[tool.mypy.overrides]]
+module = ["telethon", "telethon.*"]
+ignore_missing_imports = true
+
+# numpy ist optional (onnx-Embedding). CI installiert es fuer mypy nicht.
+[[tool.mypy.overrides]]
+module = ["numpy", "numpy.*"]
+ignore_missing_imports = true
+
+# Transitiv ueber fastapi/pydantic erreichbare GUI-Stubs (PIL.ImageQt -> PyQt6) sind
+# nicht unser Code und unter neueren Pythons syntaktisch kaputt: nicht verfolgen.
+[[tool.mypy.overrides]]
+module = ["PyQt6", "PyQt6.*", "PyQt5", "PyQt5.*", "PySide6", "PySide6.*", "PIL.ImageQt"]
+follow_imports = "skip"

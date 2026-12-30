@@ -2,9 +2,11 @@
   "name": "neural-orchestrator-ui",
   "private": true,
   "scripts": {
-    "dev": "next dev -p 4001",
+    "predev": "node scripts/ensure-services.mjs",
+    "dev": "next dev -H 127.0.0.1 -p 4001",
     "build": "next build",
-    "start": "next start -p 4001",
+    "prestart": "node scripts/ensure-services.mjs",
+    "start": "next start -H 127.0.0.1 -p 4001",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -20,6 +22,7 @@
     "@types/node": "22.19.15",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
+    "playwright": "^1.64.1",
     "postcss": "8.5.8",
     "tailwindcss": "4.1.17",
     "typescript": "5.9.3"

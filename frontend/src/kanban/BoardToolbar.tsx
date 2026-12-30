@@ -9,10 +9,10 @@ export const BoardToolbar: React.FC = () => {
   const setLabelFilter = useKanbanStore(s => s.setLabelFilter);
   const setAssigneeFilter = useKanbanStore(s => s.setAssigneeFilter);
   const resetFilters = useKanbanStore(s => s.resetFilters);
-  
+
   const [labelOpen, setLabelOpen] = useState(false);
   const [personOpen, setPersonOpen] = useState(false);
-  
+
   const labelRef = useRef<HTMLDivElement>(null);
   const personRef = useRef<HTMLDivElement>(null);
   const labelBtnRef = useRef<HTMLButtonElement>(null);
@@ -31,7 +31,7 @@ export const BoardToolbar: React.FC = () => {
         }
       }
     }
-    
+
     function onClickOutside(e: MouseEvent) {
       if (labelOpen && labelRef.current && !labelRef.current.contains(e.target as Node)) {
         setLabelOpen(false);
@@ -64,7 +64,7 @@ export const BoardToolbar: React.FC = () => {
       setAssigneeFilter([...filter.assigneeIds, id]);
     }
   };
-  
+
   const activeChips: { id: string, name: string, type: 'label' | 'person' }[] = [];
   filter.labelIds.forEach(id => {
     const l = board.labels.find(x => x.id === id);
@@ -94,16 +94,17 @@ export const BoardToolbar: React.FC = () => {
           Label
         </button>
         {labelOpen && (
-          <div 
+          <div
             id="label-filter-menu"
             className="absolute z-50 top-full left-0 mt-1 w-48 rounded-lg shadow-lg border border-white/[0.08] bg-[#0f111a] py-1 text-sm text-slate-200"
           >
             {board.labels.map(l => (
               <label key={l.id} className="flex items-center gap-2 px-3 py-1.5 hover:bg-white/[0.04] cursor-pointer">
-                <input 
+                <input
                   type="checkbox"
                   checked={filter.labelIds.includes(l.id)}
                   onChange={() => toggleLabel(l.id)}
+                  aria-label={`Label ${l.name}`}
                   className="rounded border-white/20 bg-white/5"
                 />
                 <div className="w-2 h-2 rounded-full" style={{ backgroundColor: l.color }} />
@@ -127,25 +128,27 @@ export const BoardToolbar: React.FC = () => {
           Person
         </button>
         {personOpen && (
-          <div 
+          <div
             id="person-filter-menu"
             className="absolute z-50 top-full left-0 mt-1 w-56 rounded-lg shadow-lg border border-white/[0.08] bg-[#0f111a] py-1 text-sm text-slate-200"
           >
             <label className="flex items-center gap-2 px-3 py-1.5 hover:bg-white/[0.04] cursor-pointer">
-              <input 
+              <input
                 type="checkbox"
                 checked={filter.assigneeIds.includes("__unassigned__")}
                 onChange={() => toggleAssignee("__unassigned__")}
+                aria-label="Nicht zugewiesen"
                 className="rounded border-white/20 bg-white/5"
               />
               <span className="truncate italic text-slate-400">Nicht zugewiesen</span>
             </label>
             {board.members.map(m => (
               <label key={m.id} className="flex items-center gap-2 px-3 py-1.5 hover:bg-white/[0.04] cursor-pointer">
-                <input 
+                <input
                   type="checkbox"
                   checked={filter.assigneeIds.includes(m.id)}
                   onChange={() => toggleAssignee(m.id)}
+                  aria-label={m.name}
                   className="rounded border-white/20 bg-white/5"
                 />
                 <div className="w-4 h-4 rounded-full flex items-center justify-center text-[8px] font-bold text-white border border-white/10 shrink-0" style={{ backgroundColor: m.color }}>
@@ -160,12 +163,12 @@ export const BoardToolbar: React.FC = () => {
 
       {/* Active Filter Chips */}
       {activeChips.map(chip => (
-        <span 
+        <span
           key={`${chip.type}-${chip.id}`}
           className="inline-flex items-center gap-1 px-2 py-1 rounded bg-cyan-500/10 border border-cyan-500/20 text-[11px] text-cyan-200"
         >
           {chip.name}
-          <button 
+          <button
             onClick={() => chip.type === 'label' ? toggleLabel(chip.id) : toggleAssignee(chip.id)}
             aria-label={`Filter ${chip.name} entfernen`}
             className="hover:bg-cyan-500/20 rounded p-0.5"

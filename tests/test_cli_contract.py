@@ -127,10 +127,10 @@ class TestJsonUndIsolation(CliTestCase):
         self.assertEqual(completed.returncode, EXIT_OK, completed.stderr[-800:])
         body = self.payload(completed)
         self.assertEqual(body["status"], "resolved")
-        self.assertEqual(body["timer_mode"], "deadline")
+        self.assertEqual(body["timer_mode"], "unlimited", "ohne --deadline wird gemessen, nicht begrenzt")
         self.assertEqual(body["attempts"][0]["output"]["echo"], "Hallo CLI")
         self.assertEqual(body["attempts"][0]["verdict"], "accept")
-        self.assertFalse(body["watch"], "ohne Uhr/Trigger laeuft nichts Ueberwachtes")
+        self.assertTrue(body["watch"], "unlimited laeuft im ueberwachten Pfad")
 
     def test_stdout_bleibt_ohne_quiet_pures_json(self):
         """Events gehoeren auf stderr -- stdout muss pipe-faehig bleiben."""
