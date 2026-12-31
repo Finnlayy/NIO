@@ -74,6 +74,13 @@ class TestModellwahl(unittest.TestCase):
                 self.assertEqual([self._choose(rules, attempt=n) for n in range(3)], ["code-b"] * 3)
         self._assert_nichts_erlaubt(_rules(["code-a", "code-b"], ["code-*"]))
 
+    def test_platzhalter_im_verbot_wirkt_an_jeder_stelle(self) -> None:
+        # Ein Muster, das still nichts sperrt, waere ein ignoriertes Verbot.
+        for muster in ("*-a", "*DE-A*", "c*a", "*a", "code-?", "*"):
+            with self.subTest(muster=muster):
+                self._assert_nichts_erlaubt(_rules(["code-a"], [muster]))
+        self.assertEqual(self._choose(_rules(["code-a", "code-b"], ["*-a"])), "code-b")
+
     def test_nicht_als_kostenlos_belegt_gilt_als_kostenpflichtig(self) -> None:
         self.assertEqual(self._choose(_rules(["code-b"])), "code-b")
         self._assert_nichts_erlaubt(_rules([]))
@@ -92,13 +99,18 @@ class TestModellwahl(unittest.TestCase):
     def test_fehlende_oder_kaputte_regeldatei_erlaubt_nichts(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             kaputt = Path(tmp) / "kaputt.json"
-            for inhalt in ("{", "[]", '{"kostenlos": "code-a"}', '{"kostenlos": ["code-a"], "verboten": "code-b"}'):
+            for inhalt in (
+                "{", "[]", '{"kostenlos": "code-a"}', '{"kostenlos": ["code-a"], "verboten": "code-b"}',
+                '{"kostenlos": ["code-a"], "verboten": [1]}', '{"kostenlos": ["code-a"], "verboten": [null]}',
+                '{"kostenlos": ["code-a", ["code-b"]], "verboten": []}',
+            ):
                 kaputt.write_text(inhalt, encoding="utf-8")
                 with self.subTest(inhalt=inhalt):
                     self._assert_nichts_erlaubt(self.mod.load_rules(kaputt))
             kaputt.write_bytes(b'{"kostenlos": ["code-a\xff"]}')
             self._assert_nichts_erlaubt(self.mod.load_rules(kaputt))
             self._assert_nichts_erlaubt(self.mod.load_rules(Path(tmp) / "fehlt.json"))
+            self._assert_nichts_erlaubt(self.mod.load_rules(Path(tmp)))  # Ordner statt Datei
             gut = Path(tmp) / "gut.json"
             gut.write_text(json.dumps(_rules(["code-b"])), encoding="utf-8")
             self.assertEqual(self._choose(self.mod.load_rules(gut)), "code-b")
@@ -107,16 +119,20 @@ class TestModellwahl(unittest.TestCase):
         # Port 0 ist nie erreichbar; es entsteht keine Verbindung nach aussen.
         self.assertEqual(self.mod.available_models("http://127.0.0.1:0/v1", "geheim", timeout_s=0.5), frozenset())
 
-    def test_liest_modelle_vom_gateway(self) -> None:
-        # ``base_url`` endet auf ``/v1``, wie in config/opencode/opencode.json.
+    def _modelle_vom_gateway(self, body: bytes, *, fehlende_bytes: int = 0) -> frozenset[str]:
+        """Fragt ein gefaelschtes Gateway ab. ``fehlende_bytes`` laesst die Antwort mittendrin haengen."""
+        fertig = threading.Event()
+
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self) -> None:
+                # ``base_url`` endet auf ``/v1``, wie in config/opencode/opencode.json.
                 ok = self.path == "/v1/models" and self.headers.get("Authorization") == "Bearer geheim"
-                body = json.dumps({"data": [{"id": "code-a"}, {"id": "auto"}]}).encode()
                 self.send_response(200 if ok else 404)
-                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Content-Length", str(len(body) + fehlende_bytes))
                 self.end_headers()
                 self.wfile.write(body)
+                if fehlende_bytes:
+                    fertig.wait(10)
 
             def log_message(self, format: str, *args: Any) -> None:
                 pass
@@ -126,16 +142,31 @@ class TestModellwahl(unittest.TestCase):
             thread.start()
             try:
                 url = f"http://127.0.0.1:{server.server_address[1]}/v1"
-                self.assertEqual(self.mod.available_models(url, "geheim"), frozenset({"code-a", "auto"}))
+                return self.mod.available_models(url, "geheim", timeout_s=0.5)
             finally:
+                fertig.set()
                 server.shutdown()
                 thread.join()
+
+    def test_liest_modelle_vom_gateway(self) -> None:
+        body = json.dumps({"data": [{"id": "code-a"}, {"id": "auto"}]}).encode()
+        self.assertEqual(self._modelle_vom_gateway(body), frozenset({"code-a", "auto"}))
+
+    def test_unerwartete_antwort_des_gateways_liefert_leere_menge(self) -> None:
+        for body in (b"[]", b"null", b"kein json", b"\xff", b'{"data": null}', b'{"data": [1]}', b'{"data": [{"name": "x"}]}'):
+            with self.subTest(body=body):
+                self.assertEqual(self._modelle_vom_gateway(body), frozenset())
+
+    def test_haengendes_gateway_liefert_leere_menge(self) -> None:
+        self.assertEqual(self._modelle_vom_gateway(b'{"data": [', fehlende_bytes=50), frozenset())
 
     def test_mitgelieferte_zuordnung_ist_gueltig(self) -> None:
         routes = self.mod.load_routes(ROUTES_FILE)
         self.assertIn("standard", routes["tasks"])
         # ``code`` ist der Skill, den NIOs Entwicklungsaufgaben tragen.
         self.assertEqual(routes["skills"]["code"], "code")
+        # Sonst haengt die Wahl nicht von der Aufgabe ab.
+        self.assertNotEqual(routes["tasks"]["code"][0], routes["tasks"]["standard"][0])
         for art in routes["skills"].values():
             self.assertIn(art, routes["tasks"])
         for modelle in routes["tasks"].values():
