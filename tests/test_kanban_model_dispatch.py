@@ -40,9 +40,8 @@ TASK_ID = "t-000000000001"
 class RecordingSandbox:
     """Merkt sich jeden Start und spielt ein Ergebnis des OpenCode-Workers nach."""
 
-    def __init__(self, stderr: str | None = None, raw: str = "") -> None:
-        self.stderr = stderr
-        self.raw = raw
+    def __init__(self, fehler: dict[str, Any] | None = None) -> None:
+        self.fehler = fehler
         self.specs: list[SandboxSpec] = []
 
     async def run(self, spec: SandboxSpec, *, on_heartbeat: Any) -> SandboxResult:
@@ -50,10 +49,9 @@ class RecordingSandbox:
         await on_heartbeat()
         out = spec.run_dir / "out"
         out.mkdir(parents=True, exist_ok=True)
-        ok = self.stderr is None
-        payload = {} if ok else {"stderr_tail": self.stderr, "raw_tail": self.raw}
+        ok = self.fehler is None
         (out / "result.json").write_text(json.dumps({
-            "status": "completed" if ok else "failed", "reason": "" if ok else "opencode_exit_1", "result_payload": payload,
+            "status": "completed" if ok else "failed", "reason": "" if ok else "opencode_exit_1", "result_payload": self.fehler or {},
         }))
         return SandboxResult(exit_code=0 if ok else 1, timed_out=False, cancelled=False, out_dir=out, stderr_tail="")
 
@@ -184,9 +182,9 @@ class TestModellwahlImDispatcher(unittest.IsolatedAsyncioTestCase):
         await self.dispatch(sandbox, allow=("ANDERER_API_KEY",), runtime="command")
         self.assertEqual(dict(sandbox.specs[0].secrets), {"ANDERER_API_KEY": FREMD})
 
-    async def _grund(self, stderr: str, raw: str = "") -> str:
+    async def _grund(self, fehler: dict[str, Any]) -> str:
         with mock.patch.object(CircuitBreaker, "record_failure", autospec=True) as record:
-            await self.dispatch(RecordingSandbox(stderr, raw))
+            await self.dispatch(RecordingSandbox(fehler))
         record.assert_awaited_once()
         await self.store.close()
         self.store = SqliteKanbanStore(":memory:")
@@ -199,37 +197,56 @@ class TestModellwahlImDispatcher(unittest.IsolatedAsyncioTestCase):
         for text in ("HTTP 429 Too Many Requests", "status: 502", "Error 503: overloaded", "RESOURCE_EXHAUSTED",
                      "Quota exceeded", "Rate limit reached", "rate_limit_exceeded"):
             with self.subTest(text=text):
-                self.assertEqual(await self._grund(text), "model_quota_or_overload")
-                self.assertEqual(await self._grund("", text), "model_quota_or_overload")
+                for feld in ("stderr_tail", "raw_tail"):
+                    self.assertEqual(await self._grund({feld: text}), "model_quota_or_overload")
+
+    async def test_fehlermeldung_von_opencode_zaehlt(self) -> None:
+        # So kommt ein leeres Kontingent wirklich an: als JSON-Zeile, stderr bleibt leer.
+        for status, text, grund in (
+            (429, "Bad request", "model_quota_or_overload"), (502, "Bad Gateway", "model_quota_or_overload"),
+            (503, "", "model_quota_or_overload"), (None, "All models exhausted", "model_quota_or_overload"),
+            (401, "Invalid API key", "opencode_exit_1"),
+        ):
+            with self.subTest(status=status, text=text):
+                error = {"name": "APIError", "status": status, "message": text}
+                self.assertEqual(await self._grund({"stderr_tail": "", "error": error}), grund)
 
     async def test_normale_fehler_gelten_nicht_als_kontingentfehler(self) -> None:
         for text in ("AssertionError: 4295 != 1", "Port 15030 belegt", "id=a429f", "SyntaxError: invalid syntax"):
             with self.subTest(text=text):
-                self.assertEqual(await self._grund(text), "opencode_exit_1")
+                self.assertEqual(await self._grund({"stderr_tail": text}), "opencode_exit_1")
 
 
 @unittest.skipUnless(importlib.util.find_spec("orchestrator.kanban.model_routing"), "Modellwahl noch nicht gebaut")
 class TestModellAnOpencode(unittest.TestCase):
-    def _argv(self, env: dict[str, str]) -> list[str]:
+    def _run(self, script: str, env: dict[str, str] | None = None) -> tuple[list[str], dict[str, Any]]:
+        """Startet ein nachgestelltes ``opencode``; liefert dessen Argumente und den Payload."""
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp) / "work"
             work.mkdir()
             subprocess.run(["git", "init", "-q", str(work)], check=True)
             binary = Path(tmp) / "opencode"
-            binary.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {tmp}/argv\n", encoding="utf-8")
+            binary.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {tmp}/argv\n{script}\n", encoding="utf-8")
             binary.chmod(0o755)
-            with mock.patch.dict(os.environ, {"NIO_KANBAN_OPENCODE_BIN": str(binary), "HOME": tmp, **env}):
-                if not env:
-                    os.environ.pop("NIO_KANBAN_OPENCODE_MODEL", None)
-                worker_entry._run_opencode("", {"title": "T"}, work)
-            return (Path(tmp) / "argv").read_text(encoding="utf-8").splitlines()
+            with mock.patch.dict(os.environ, {"NIO_KANBAN_OPENCODE_BIN": str(binary), "NIO_KANBAN_OPENCODE_HOME": tmp}):
+                os.environ.pop("NIO_KANBAN_OPENCODE_MODEL", None)
+                os.environ.update(env or {})
+                _status, _reason, payload = worker_entry._run_opencode("", {"title": "T"}, work)
+            return (Path(tmp) / "argv").read_text(encoding="utf-8").splitlines(), payload
 
     def test_modell_wird_uebergeben(self) -> None:
-        argv = self._argv({"NIO_KANBAN_OPENCODE_MODEL": "freellmapi/x"})
+        argv, _ = self._run("exit 0", {"NIO_KANBAN_OPENCODE_MODEL": "freellmapi/x"})
         self.assertEqual(argv[argv.index("--model") + 1], "freellmapi/x")
 
     def test_ohne_modell_bleibt_der_aufruf_wie_bisher(self) -> None:
-        self.assertNotIn("--model", self._argv({}))
+        argv, payload = self._run("exit 0")
+        self.assertNotIn("--model", argv)
+        self.assertFalse(payload.get("error"))
+
+    def test_fehlerzeile_landet_im_payload(self) -> None:
+        zeile = json.dumps({"type": "error", "error": {"name": "APIError", "data": {"message": "leer", "statusCode": 429}}})
+        _, payload = self._run(f"echo '{zeile}'; exit 1")
+        self.assertEqual(payload["error"], {"name": "APIError", "status": 429, "message": "leer"})
 
 
 if __name__ == "__main__":
