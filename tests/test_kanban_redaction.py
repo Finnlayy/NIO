@@ -30,6 +30,8 @@ from tests.test_kanban_dispatcher import FakeBus, FakeHeartbeats, FakeLocks, Fak
 
 SECRET_A = "sk-test-AAAA-0123456789abcdef"
 SECRET_B = "ghp_testBBBB9876543210"
+# ``command`` statt ``opencode``: nur dort reicht der Dispatcher beliebige freigegebene Geheimnisse durch.
+KANBAN_TOOLS = "kanban_tools: true\n"
 WORKER_ENTRY = Path(__file__).resolve().parents[1] / "orchestrator" / "kanban" / "worker_entry.py"
 
 
@@ -209,11 +211,11 @@ class TestDispatcherRedacts(unittest.IsolatedAsyncioTestCase):
             owner_id="test_owner",
         )
 
-    async def _run(self, runtime: str, *, fail: bool = False) -> tuple[LeakySandbox, str]:
+    async def _run(self, runtime: str, *, extra: str = "", fail: bool = False) -> tuple[LeakySandbox, str]:
         task = KanbanTask(id="t-000000000001", board_id="b1", title="T", status=TaskStatus.READY, required_skills=["py"])
         await self.store.create_task(task)
         await self.store.upsert_worker(Worker(
-            uid="w1-1111-1111-1111", name="W1", skills=["py"], status=WorkerStatus.IDLE, soul_md=_soul(runtime),
+            uid="w1-1111-1111-1111", name="W1", skills=["py"], status=WorkerStatus.IDLE, soul_md=_soul(runtime, extra),
         ))
         sandbox = LeakySandbox(fail=fail)
         await self._dispatcher(sandbox).tick(wait=True)
@@ -234,7 +236,7 @@ class TestDispatcherRedacts(unittest.IsolatedAsyncioTestCase):
         self.assertIn(REDACTED, dump)
 
     async def test_completed_run_redacts_everything(self) -> None:
-        sandbox, dump = await self._run("opencode")
+        sandbox, dump = await self._run("command", extra=KANBAN_TOOLS)
         spec = sandbox.specs[0]
         self.assertIn("NIO_KANBAN_TASK_TOKEN", spec.secrets)
         self.assertEqual(spec.secrets["NIO_TEST_SECRET_A"], SECRET_A)
@@ -242,7 +244,7 @@ class TestDispatcherRedacts(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.store.get_task("t-000000000001")).status, TaskStatus.COMPLETED)
 
     async def test_failed_run_redacts_reason(self) -> None:
-        sandbox, dump = await self._run("opencode", fail=True)
+        sandbox, dump = await self._run("command", extra=KANBAN_TOOLS, fail=True)
         self._assert_clean(sandbox, dump)
 
     async def test_command_worker_gets_no_task_token(self) -> None:
@@ -261,7 +263,7 @@ class TestDispatcherRedacts(unittest.IsolatedAsyncioTestCase):
         name = "NIO_KANBAN_OPENCODE_TIMEOUT_S"
         self.config = replace(self.config, secret_allowlist=(name,))
         with mock.patch.dict(os.environ, {name: "900"}), mock.patch(f"{__name__}.LeakySandbox", NumberSandbox):
-            await self._run("opencode")
+            await self._run("command", extra=KANBAN_TOOLS)
         task = await self.store.get_task("t-000000000001")
         self.assertEqual((task.status, task.result_payload.get("ms")), (TaskStatus.COMPLETED, 19001))
 
