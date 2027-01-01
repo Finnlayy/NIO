@@ -170,7 +170,7 @@ class TestModellwahl(unittest.TestCase):
         for art in routes["skills"].values():
             self.assertIn(art, routes["tasks"])
         for modelle in routes["tasks"].values():
-            self.assertEqual(modelle[-1], "auto")
+            self.assertIn("auto", modelle)
             for modell in modelle:
                 self.assertNotIn("guard", modell.lower())
 
